@@ -413,7 +413,7 @@ var KEY = "botecoDida.v2";
 var brl = new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"});
 
 function emptyDb(){
-  return { people:[], entries:[], discounts:[], sends:[], confirms:[], functions:[], settings:{lastBackup:null} };
+  return { people:[], entries:[], discounts:[], sends:[], confirms:[], cuts:[], functions:[], settings:{lastBackup:null} };
 }
 /* texto que esta janela leu ou gravou por último: se o salvo mudar sem ser por ela,
    foi outra janela do app (aba do navegador + app instalado usam os mesmos dados) */
@@ -492,6 +492,7 @@ function normalizeDb(r){
   r.entries.forEach(function(e){ e.status="escalado"; });
   if(!Array.isArray(r.discounts)) r.discounts=[];
   if(!Array.isArray(r.sends)) r.sends=[];
+  r.cuts=Array.isArray(r.cuts)?r.cuts.filter(function(c){return /^\d{4}-\d{2}-\d{2}$/.test(c);}).sort():[];
   if(!Array.isArray(r.confirms)) r.confirms=[];
   return r;
 }
@@ -543,15 +544,29 @@ function weekRange(anchor){
   return {start:start, end:addDays(start,6)};
 }
 
-/* quinzena: 1ª = dia 1 a 15, 2ª = dia 16 ao último dia do mês */
-function quinzena(anchor){
+/* quinzena (período de pagamento). Sem datas de fechamento, é o calendário: 1ª = dia 1 a 15,
+   2ª = dia 16 ao fim do mês. Cada fechamento (db.cuts) é o último dia de um período: o seguinte
+   começa no dia depois e dura 15 dias, até o próximo fechamento. */
+function calQuinzena(anchor){
   var d=fromIso(anchor), y=d.getFullYear(), m=d.getMonth();
   var first=d.getDate()<=15;
-  var start=iso(new Date(y,m,first?1:16));
-  var end=iso(first?new Date(y,m,15):new Date(y,m+1,0));
-  return {start:start,end:end,first:first,
-    label:(first?"1ª":"2ª")+" quinzena de "+MESES[m],
-    range:ddmm(start)+" a "+ddmm(end)};
+  return {start:iso(new Date(y,m,first?1:16)),end:iso(first?new Date(y,m,15):new Date(y,m+1,0)),first:first,m:m};
+}
+function quinzena(anchor){
+  var cuts=db.cuts||[], prev=null, next=null;
+  for(var i=0;i<cuts.length;i++){ if(cuts[i]<anchor) prev=cuts[i]; else { next=cuts[i]; break; } }
+  var cal=calQuinzena(anchor), start, end;
+  if(prev){
+    start=addDays(prev,1);
+    if(next) end=next;
+    else {
+      var span=Math.floor((fromIso(anchor)-fromIso(start))/864e5/15);
+      start=addDays(start,span*15); end=addDays(start,14);
+    }
+  } else { start=cal.start; end=next&&next<cal.end?next:cal.end; }
+  var label=start===cal.start&&end===cal.end?(cal.first?"1ª":"2ª")+" quinzena de "+MESES[cal.m]
+    :"Quinzena de "+ddmm(start)+" a "+ddmm(end);
+  return {start:start,end:end,label:label,range:ddmm(start)+" a "+ddmm(end)};
 }
 function prevQuinzena(q){ return quinzena(addDays(q.start,-1)); }
 function nextQuinzena(q){ return quinzena(addDays(q.end,1)); }
@@ -772,6 +787,7 @@ function helpSections(){
       "Mostra quanto cada pessoa tem a receber na quinzena: do dia 1 ao 15 e do dia 16 ao fim do mês. As setas trocam de quinzena. Dia que ainda não chegou não entra.",
       "**Copiar Pix** copia a chave da pessoa para você colar no app do banco.",
       "Depois de pagar no banco, toque em **Paguei**, confira os dias e toque em **Confirmar**. Pagou só uma parte? Desmarque os dias que ficaram faltando.",
+      "Para a quinzena não seguir o mês (ex.: juntar o último fim de semana com a semana seguinte), toque em **Fechamento da quinzena** → **Mudar o último dia desta quinzena**. A próxima começa no dia seguinte e dura 15 dias.",
       "O botão **Fechamento da quinzena** reúne cada pessoa: marcar como pago, enviar o valor no WhatsApp e gerar o holerite.",
       "Em **Já pagos**, o botão **Holerite** gera o recibo em PDF para a pessoa assinar.",
       "Registrou um pagamento por engano? Em **Já pagos**, toque em **Desfazer** e confirme.",
@@ -1425,6 +1441,30 @@ function payMsg(p,d,q){
   lines.push("","———",BAR.nome);
   return lines.join("\n");
 }
+/* muda o último dia da quinzena: o próximo período passa a começar no dia seguinte */
+function openPeriodForm(q){
+  var iEnd=h("input",{type:"date",value:q.end,min:q.start});
+  openSheet("Último dia da quinzena",h("div",{class:"form"},
+    h("p",{class:"note",text:"Hoje vai de "+ddmmaaaa(q.start)+" a "+ddmmaaaa(q.end)+". A próxima começa no dia seguinte ao que você escolher e dura 15 dias."}),
+    h("div",{class:"field"},h("label",{text:"Último dia desta quinzena"}),iEnd),
+    h("button",{class:"btn primary block",type:"button",text:"Salvar",onclick:function(){
+      var e=iEnd.value;
+      if(!e||e<q.start){ toast("Escolha uma data a partir de "+ddmm(q.start)+"."); return; }
+      if(e===q.end){ closeSheet(); return; }
+      syncDb();
+      var cuts=db.cuts.filter(function(c){return c>=q.start;}).sort();
+      var nextCut=cuts.filter(function(c){return c>q.end;})[0];
+      if(nextCut&&e>=nextCut){ toast("Escolha uma data antes de "+ddmm(nextCut)+"."); return; }
+      var lo=e<q.end?e:q.end, hi=e<q.end?q.end:e, nextStart=addDays(q.end,1);
+      /* mexer onde já tem pagamento bagunçaria o que foi pago */
+      var locked=db.entries.some(function(x){return x.paid&&x.date>lo&&x.date<=hi;})||
+        db.discounts.some(function(x){return x.paid&&(x.appliedQ===nextStart||(x.date>lo&&x.date<=hi));});
+      if(locked){ toast("Há pagamento registrado entre essas datas. Desfaça o pagamento em \"A pagar\" antes."); return; }
+      db.cuts=db.cuts.filter(function(c){return c!==q.end&&c!==e;}).concat([e]).sort();
+      ui.payAnchor=e; ui.sumAnchor=e; ui.descAnchor=e;
+      closeSheet(); commit("Quinzena agora termina em "+ddmm(e)+".");
+    }})));
+}
 function openClosing(start){
   var q=quinzena(start);
   var worked=db.entries.filter(function(e){return counts(e)&&inQ(e,q);});
@@ -1434,7 +1474,9 @@ function openClosing(start){
     var d=data[pid]=closingData(pid,q);
     if(d.pend.length){ due+=Math.max(0,d.due); if(d.due>=0) payable.push(pid); }
   });
-  body.appendChild(h("p",{class:"note",text:q.label+" · falta pagar "+money(due)}));
+  body.appendChild(h("p",{class:"note",text:q.label+" ("+q.range+") · falta pagar "+money(due)}));
+  body.appendChild(h("button",{class:"btn sm",type:"button",onclick:function(){ openPeriodForm(q); }},
+    icon("edit"),h("span",{text:"Mudar o último dia desta quinzena"})));
   if(q.end>today()) body.appendChild(h("div",{class:"notice"},h("span",{text:"A quinzena ainda não terminou: os valores são parciais."})));
   body.appendChild(h("p",{class:"note",text:"1) Pague e toque em Paguei. 2) Envie o valor no WhatsApp. 3) Toque em Holerite e escolha a conversa da pessoa."}));
   function pay(list){
@@ -1869,8 +1911,8 @@ function diffDb(a,b){
     });
     Object.keys(old).forEach(function(id){ ops.push({c:c,id:id,t:"del"}); });
   });
-  if(JSON.stringify(a.functions||[])!==JSON.stringify(b.functions||[]))
-    ops.push({c:"config",id:"geral",t:"set",d:{functions:b.functions||[]}});
+  if(JSON.stringify(a.functions||[])!==JSON.stringify(b.functions||[])||JSON.stringify(a.cuts||[])!==JSON.stringify(b.cuts||[]))
+    ops.push({c:"config",id:"geral",t:"set",d:{functions:b.functions||[],cuts:b.cuts||[]}});
   return ops;
 }
 function addToQueue(ops){
@@ -1915,9 +1957,9 @@ function cloudData(){
     out[c]=m;
   });
   var cfg=cloud.snap.config.filter(function(x){ return x.id==="geral"; })[0];
-  out.functions=cfg&&cfg.data.functions||[];
+  out.functions=cfg&&cfg.data.functions||[]; out.cuts=cfg&&cfg.data.cuts||[];
   readQueue().forEach(function(op){
-    if(op.c==="config"){ out.functions=op.d.functions; return; }
+    if(op.c==="config"){ out.functions=op.d.functions; out.cuts=op.d.cuts||[]; return; }
     var m=out[op.c];
     if(op.t==="del") delete m[op.id];
     else if(op.t==="set") m[op.id]=Object.assign({},m[op.id],op.d);
@@ -1932,7 +1974,7 @@ function cloudData(){
   entries.forEach(function(e){ e.paid=!!e.paid; e.paidAt=e.paidAt||null; });
   var discounts=list(out.discounts);
   discounts.forEach(function(x){ x.paid=!!x.paid; x.paidAt=x.paidAt||null; x.appliedQ=x.appliedQ||null; });
-  return normalizeDb({people:list(out.people),entries:entries,discounts:discounts,sends:list(out.sends),confirms:list(out.confirms),functions:out.functions.slice()});
+  return normalizeDb({people:list(out.people),entries:entries,discounts:discounts,sends:list(out.sends),confirms:list(out.confirms),cuts:out.cuts.slice(),functions:out.functions.slice()});
 }
 function snapshotsReady(){ return !!(cloud.snap.people&&cloud.snap.entries&&cloud.snap.discounts&&cloud.snap.sends&&cloud.snap.confirms&&cloud.snap.config); }
 function cloudApply(){
@@ -1941,7 +1983,7 @@ function cloudApply(){
   if(linkedUid()!==cloud.user.uid||dbLocked) return;
   syncDb();
   var data=cloudData();
-  var next={people:data.people,entries:data.entries,discounts:data.discounts,sends:data.sends,confirms:data.confirms,functions:data.functions,settings:db.settings};
+  var next={people:data.people,entries:data.entries,discounts:data.discounts,sends:data.sends,confirms:data.confirms,cuts:data.cuts,functions:data.functions,settings:db.settings};
   var s=JSON.stringify(next);
   if(s!==JSON.stringify(db)){
     try{ localStorage.setItem(KEY,s); savedJson=s; }catch(e){ toast("Sem espaço para salvar. Libere espaço no aparelho."); return; }
@@ -2327,6 +2369,7 @@ function renderPessoas(){
         db.entries=data.entries;
         db.discounts=data.discounts;
         db.sends=data.sends;
+        db.cuts=data.cuts;
         db.functions=Array.isArray(data.functions)?data.functions:[];
         db.settings=Object.assign(emptyDb().settings,data.settings||{});
         try{ localStorage.setItem(KEY+".danificado-visto","1"); }catch(e){}
