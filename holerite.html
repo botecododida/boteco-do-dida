@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Holerite · Boteco do Dida</title>
+<style>
+  :root{--g:#1f3b33;--gold:#e3a72a;--ink:#18221e;--gray:#61706a;--soft:#f1f3ef;--ok:#1c7a45;--red:#ad2e21;}
+  *{box-sizing:border-box} body{margin:0;background:#dfe5e1;color:var(--ink);font:15px/1.4 system-ui,sans-serif;padding:12px;}
+  .sheet{max-width:640px;margin:0 auto;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 2px 12px #0003;}
+  header{background:var(--g);color:#fff;padding:16px;display:flex;gap:14px;align-items:center;border-bottom:5px solid var(--gold);}
+  header img{width:64px;height:64px;border-radius:50%;flex:none}
+  header b{font-size:20px;display:block} header small{opacity:.85;display:block}
+  header .tag{margin-left:auto;text-align:right;color:var(--gold);font-weight:800;font-size:18px}
+  header .tag small{color:#fff;font-weight:400;font-size:12px}
+  .who{margin:14px;background:var(--soft);border-left:5px solid var(--gold);padding:10px 12px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+  .who small{display:block;color:var(--gray);font-size:11px;font-weight:700;letter-spacing:.05em}
+  table{width:calc(100% - 28px);margin:0 14px;border-collapse:collapse}
+  th{background:var(--g);color:#fff;font-size:12px;text-align:left;padding:7px 8px} th:last-child,td:last-child{text-align:right;white-space:nowrap}
+  td{padding:7px 8px;font-size:14px} tr:nth-child(even) td{background:var(--soft)}
+  .pos{color:var(--ok)} .neg{color:var(--red)}
+  .sum{margin:12px 14px 0 auto;width:min(300px,calc(100% - 28px));font-size:14px}
+  .sum div{display:flex;justify-content:space-between;padding:3px 0;color:var(--gray)} .sum b{color:var(--ink)}
+  .tot{background:var(--g);color:#fff;border-radius:6px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;margin-top:8px;font-weight:800}
+  .sum .tot{color:#fff} .tot span:last-child{color:var(--gold);font-size:20px}
+  .st{margin:14px;padding:10px 12px;border-radius:8px;font-weight:700;text-align:center}
+  .st.ok{background:#e3f3ea;color:var(--ok)} .st.pend{background:#fff6df;color:#7a5a00}
+  .btns{max-width:640px;margin:12px auto 0}
+  button{width:100%;border:0;border-radius:12px;background:var(--ok);color:#fff;font:700 17px system-ui,sans-serif;padding:15px}
+  footer{background:var(--g);color:#fff;font-size:12px;padding:8px 14px;margin-top:14px}
+  #err{max-width:640px;margin:20px auto;background:#fff;border-radius:12px;padding:20px;text-align:center}
+  @media print{body{background:#fff;padding:0} .sheet{box-shadow:none;border-radius:0} .btns{display:none} *{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+(function(){
+  var BAR={nome:"Boteco do Dida",cnpj:"67.125.151/0001-47",ig:"@boteco_do_dida"};
+  var WD=["domingo","segunda-feira","terça-feira","quarta-feira","quinta-feira","sexta-feira","sábado"];
+  var brl=new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"});
+  function money(n){ return brl.format(+n||0); }
+  function br(s){ var p=s.split("-"); return p[2]+"/"+p[1]+"/"+p[0]; }
+  function el(t,c,x){ var e=document.createElement(t); if(c) e.className=c; if(x!=null) e.textContent=x; return e; }
+  var app=document.getElementById("app"), d;
+  try{
+    d=JSON.parse(decodeURIComponent(escape(atob(location.hash.slice(1).replace(/-/g,"+").replace(/_/g,"/")))));
+    if(!d.n||!d.t||!d.t.length) throw 0;
+  }catch(e){
+    var er=el("div"); er.id="err"; er.textContent="Link incompleto. Peça o holerite de novo."; app.appendChild(er); return;
+  }
+  document.title="Holerite "+d.n+" · "+br(d.s)+" a "+br(d.e);
+  var sh=el("div","sheet"), hd=el("header"), im=el("img"); im.src="icon-192.png"; im.alt="";
+  var h1=el("div"); h1.appendChild(el("b",null,BAR.nome)); h1.appendChild(el("small",null,"CNPJ "+BAR.cnpj)); h1.appendChild(el("small",null,"Instagram "+BAR.ig));
+  var tg=el("div","tag","HOLERITE"); tg.appendChild(el("small",null,"Recibo de pagamento"));
+  hd.appendChild(im); hd.appendChild(h1); hd.appendChild(tg); sh.appendChild(hd);
+  var who=el("div","who"), a=el("div"), b=el("div");
+  a.appendChild(el("small",null,"COLABORADOR")); a.appendChild(el("b",null,d.n)); a.appendChild(el("div",null,"Função: "+(d.r||"Não informada")));
+  b.appendChild(el("small",null,"PERÍODO")); b.appendChild(el("b",null,br(d.s)+" a "+br(d.e)));
+  who.appendChild(a); who.appendChild(b); sh.appendChild(who);
+  var tb=el("table"), th=el("tr");
+  ["Data","Descrição","Valor"].forEach(function(x){ th.appendChild(el("th",null,x)); }); tb.appendChild(th);
+  function row(date,desc,val,cls){
+    var r=el("tr"); r.appendChild(el("td",null,br(date))); r.appendChild(el("td",null,desc)); r.appendChild(el("td",cls,val)); tb.appendChild(r);
+  }
+  d.t.forEach(function(x){ row(x[0],x[1],money(x[2])); });
+  (d.x||[]).forEach(function(x){ row(x[0],x[1],(x[3]?"+ ":"- ")+money(x[2]),x[3]?"pos":"neg"); });
+  sh.appendChild(tb);
+  var sm=el("div","sum");
+  function line(l,v,c){ var r=el("div"); r.appendChild(el("span",null,l)); var s=el("b",c,v); r.appendChild(s); sm.appendChild(r); }
+  if((d.x||[]).length){
+    line("Diárias ("+d.t.length+")",money(d.g));
+    if(d.b) line("Acréscimos","+ "+money(d.b),"pos");
+    if(d.m) line("Descontos","- "+money(d.m),"neg");
+  }
+  var tot=el("div","tot"); tot.appendChild(el("span",null,(d.x||[]).length?"LÍQUIDO":"TOTAL ("+d.t.length+(d.t.length===1?" diária)":" diárias)")));
+  tot.appendChild(el("span",null,money(d.T))); sm.appendChild(tot); sh.appendChild(sm);
+  sh.appendChild(el("div","st "+(d.P?"ok":"pend"),d.P?"PAGO"+(d.P!=="ok"?" em "+br(d.P):""):"Pagamento pendente. Este documento ainda não vale como recibo."));
+  sh.appendChild(el("footer",null,BAR.nome+"  |  CNPJ "+BAR.cnpj));
+  app.appendChild(sh);
+  var bt=el("div","btns"), bn=el("button",null,"Salvar ou imprimir em PDF"); bn.type="button"; bn.onclick=function(){ window.print(); };
+  bt.appendChild(bn); app.appendChild(bt);
+})();
+</script>
+</body>
+</html>

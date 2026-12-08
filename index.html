@@ -788,7 +788,7 @@ function helpSections(){
       "**Copiar Pix** copia a chave da pessoa para você colar no app do banco.",
       "Depois de pagar no banco, toque em **Paguei**, confira os dias e toque em **Confirmar**. Pagou só uma parte? Desmarque os dias que ficaram faltando.",
       "Para a quinzena não seguir o mês (ex.: juntar o último fim de semana com a semana seguinte), toque em **Fechamento da quinzena** → **Mudar o último dia desta quinzena**. A próxima começa no dia seguinte e dura 15 dias.",
-      "O botão **Fechamento da quinzena** reúne cada pessoa: marcar como pago, enviar o valor no WhatsApp e gerar o holerite.",
+      "O botão **Fechamento da quinzena** reúne cada pessoa: marcar como pago, **Enviar valor e holerite** (abre o WhatsApp direto no número cadastrado, com o link do holerite) e gerar o PDF.",
       "Em **Já pagos**, o botão **Holerite** gera o recibo em PDF para a pessoa assinar.",
       "Registrou um pagamento por engano? Em **Já pagos**, toque em **Desfazer** e confirme.",
       "O número na aba **A pagar** mostra quantas pessoas têm quinzena já fechada sem pagar."
@@ -1350,7 +1350,7 @@ function renderPagar(){
           h("b",{text:pName}),
           h("span",{text:n+" dia"+(n>1?"s":"")+" · "+info.entries.map(function(e){return ddmm(e.date);}).join(", ")}),
           disc.length?h("span",{style:"display:block;",text:"Diárias "+money(info.total)+
-            [[true," · bônus +"],[false," · descontos -"]].map(function(t){
+            [[true," · acréscimos +"],[false," · descontos -"]].map(function(t){
               var v=sumVal(disc.filter(function(x){return isBonus(x)===t[0];}));
               return v?t[1]+money(v):"";
             }).join("")}):null
@@ -1426,20 +1426,34 @@ function closingData(pid,q){
   var due=Math.round((sumVal(pend)-offVal(disc.filter(function(x){return !x.paid;})))*100)/100;
   return {all:all,pend:pend,disc:disc,total:total,due:due};
 }
-function payMsg(p,d,q){
+function payMsg(p,d,q,link){
   var lines=["Oi "+firstName(p.name)+"! Seu pagamento de "+ddmm(q.start)+" a "+ddmm(q.end)+":",""];
   d.all.slice().sort(function(a,b){return a.date<b.date?-1:1;}).forEach(function(e){
     lines.push("- "+ddmm(e.date)+" diária: "+money(e.value));
   });
-  d.disc.forEach(function(x){ lines.push("- "+ddmm(x.date)+" "+x.reason+": "+signed(x)); });
+  d.disc.forEach(function(x){ lines.push("- "+ddmm(x.date)+" "+(x.reason||KIND_LABEL[x.kind]||"")+": "+signed(x)); });
   lines.push("","*Total da quinzena: "+money(d.total)+"*");
   if(!d.pend.length) lines.push("Situação: pago.");
   else {
     if(d.due!==d.total) lines.push("Já pago: "+money(d.total-d.due));
     lines.push("*A receber: "+money(d.due)+"*");
   }
+  if(link) lines.push("","Seu holerite (toque no link para ver e salvar em PDF):",link);
   lines.push("","———",BAR.nome);
   return lines.join("\n");
+}
+/* o holerite vai dentro do link (página holerite.html), sem precisar anexar arquivo */
+function payslipLink(p,d,q){
+  var plus=sumVal(d.disc.filter(isBonus)), minus=sumVal(d.disc.filter(function(x){return !isBonus(x);}));
+  var last=d.all.reduce(function(m,e){return e.paidAt&&e.paidAt>m?e.paidAt:m;},"");
+  var data={n:p.name,r:p.role||"",s:q.start,e:q.end,
+    t:d.all.slice().sort(function(a,b){return a.date<b.date?-1:1;}).map(function(e){
+      return [e.date,"Diária - "+WDL[fromIso(e.date).getDay()]+(e.role?" ("+e.role+")":""),+e.value||0];}),
+    x:d.disc.map(function(x){ return [x.date,extraName(x),+x.value||0,isBonus(x)?1:0]; }),
+    g:sumVal(d.all),b:plus,m:minus,T:d.total,
+    P:d.pend.length?"":(last?iso(new Date(last)):"ok")};
+  var b64=btoa(unescape(encodeURIComponent(JSON.stringify(data)))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+  return new URL("holerite.html",location.href.split("#")[0]).href+"#"+b64;
 }
 /* muda o último dia da quinzena: o próximo período passa a começar no dia seguinte */
 function openPeriodForm(q){
@@ -1495,7 +1509,7 @@ function openClosing(start){
       if(d.due>=0) actions.appendChild(confirmBtn("Paguei","Confirmar "+money(d.due)+"?","ok sm",function(){ pay([pid]); }));
     }
     if(waNumber(p.phone)) actions.appendChild(h("a",{class:"btn wa sm",target:"_blank",rel:"noopener",
-      href:"https://wa.me/"+waNumber(p.phone)+"?text="+encodeURIComponent(payMsg(p,d,q))},icon("wa"),h("span",{text:"Enviar valor"})));
+      href:"https://wa.me/"+waNumber(p.phone)+"?text="+encodeURIComponent(payMsg(p,d,q,payslipLink(p,d,q)))},icon("wa"),h("span",{text:"Enviar valor e holerite"})));
     else actions.appendChild(h("span",{class:"pill warn",text:"Sem WhatsApp"}));
     actions.appendChild(h("button",{class:"btn sm",type:"button",onclick:function(){ emitPayslips([pid],by,q); }},icon("down"),h("span",{text:"Holerite"})));
     body.appendChild(h("div",{class:"pay-row"+(d.pend.length?"":" paid")},
@@ -1518,14 +1532,14 @@ function openClosing(start){
 function openPaySheet(pName,entries,discounts,q){
   var body=h("div",{class:"form"});
   body.appendChild(h("p",{class:"note",text:"Desmarque o dia que ainda não pagou"+
-    (discounts.length?" ou o desconto/bônus que vai ficar para depois.":".")}));
+    (discounts.length?" ou o desconto/acréscimo que vai ficar para depois.":".")}));
   var checks=[];
   var list=h("div",{class:"pick-list"});
   function item(x,isDisc){
     var cb=h("input",{type:"checkbox",checked:true,onchange:update});
     checks.push({id:x.id,value:+x.value||0,cb:cb,disc:isDisc,bonus:isDisc&&isBonus(x)});
     list.appendChild(h("label",{class:"pick"},cb,
-      h("span",{style:"flex:1;font-weight:600;",text:isDisc?x.reason+", "+ddmm(x.date)
+      h("span",{style:"flex:1;font-weight:600;",text:isDisc?(x.reason||KIND_LABEL[x.kind]||"")+", "+ddmm(x.date)
         :WD[fromIso(x.date).getDay()]+", "+ddmm(x.date)}),
       h("span",{class:"pay-val",text:isDisc?signed(x):money(x.value)})
     ));
@@ -1561,8 +1575,14 @@ function openPaySheet(pName,entries,discounts,q){
 }
 
 /* ================== DESCONTOS ================== */
-/* cada lançamento é um desconto ou, com kind "bonus", uma bonificação */
-function isBonus(x){ return x.kind==="bonus"; }
+/* cada lançamento é um desconto ou um acréscimo (kind "bonus", "13" ou "plr") */
+function isBonus(x){ return x.kind==="bonus"||x.kind==="13"||x.kind==="plr"; }
+/* nome do lançamento nas telas e no holerite */
+var KIND_LABEL={"13":"13º salário",plr:"PLR"};
+function extraName(x){
+  var pre=x.kind==="bonus"?"Bonificação - ":isBonus(x)?"":"Desconto - ";
+  return pre+(x.reason||KIND_LABEL[x.kind]||"");
+}
 function signed(x){ return (isBonus(x)?"+":"-")+money(x.value); }
 /* quanto sai do total: descontos menos bonificações (negativo = a pessoa recebe a mais) */
 function offVal(list){ return list.reduce(function(s,x){ return s+(isBonus(x)?-1:1)*(+x.value||0); },0); }
@@ -1587,7 +1607,7 @@ function netOpen(entries,q){
 }
 function renderDescontos(){
   var main=$("#main"); main.textContent="";
-  addChild(main,header("Descontos e bônus",
+  addChild(main,header("Descontos e acréscimos",
     h("button",{class:"btn primary",type:"button",onclick:function(){ openDiscountForm(null); }},icon("plus"),h("span",{text:"Novo"}))));
   if(!ui.descAnchor) ui.descAnchor=today();
   var q=quinzena(ui.descAnchor);
@@ -1611,14 +1631,14 @@ function renderDescontos(){
   function card(label,items){ return h("div",{class:"total-card"},
     h("div",{class:"lbl",text:label}),h("div",{class:"val",text:money(sumVal(items))})); }
   main.appendChild(h("div",{class:"totals"},
-    card("Bonificações",list.filter(isBonus)),
+    card("Acréscimos",list.filter(isBonus)),
     card("Descontos",list.filter(function(x){return !isBonus(x);}))));
   list.forEach(function(x){
     var name=nameOf(x);
     var row=h("div",{class:"person-row"},
       h("span",{class:"avatar",text:initials(name)}),
       h("div",{class:"person-info"},h("b",{text:name}),
-        h("span",{text:ddmm(x.date)+" · "+x.reason+" · "+signed(x)})),
+        h("span",{text:ddmm(x.date)+" · "+(x.reason||KIND_LABEL[x.kind]||"")+" · "+signed(x)})),
       x.paid?h("span",{class:"pill ok",text:"Acertado"})
         :h("div",{class:"presence"},
           h("button",{class:"btn sm",type:"button",onclick:function(){ openDiscountForm(x); }},icon("edit"),h("span",{text:"Editar"})),
@@ -1638,19 +1658,21 @@ function openDiscountForm(old){
   var iKind=h("select");
   iKind.appendChild(h("option",{value:"desconto",text:"Desconto (diminui o valor)"}));
   iKind.appendChild(h("option",{value:"bonus",text:"Bonificação (aumenta o valor)"}));
+  iKind.appendChild(h("option",{value:"13",text:"13º salário (aumenta o valor)"}));
+  iKind.appendChild(h("option",{value:"plr",text:"PLR (aumenta o valor)"}));
   var iDate=h("input",{type:"date",value:old?old.date:today()});
-  var iReason=h("input",{type:"text",maxlength:"40",placeholder:"Ex: Vale, consumo, bônus"});
+  var iReason=h("input",{type:"text",maxlength:"40",placeholder:"Ex: Vale, consumo (opcional em 13º e PLR)"});
   var iValue=h("input",{type:"text",inputmode:"decimal",placeholder:"Ex: 20,00",
     onblur:function(){ var n=parseMoney(iValue.value); if(n) iValue.value=moneyInput(n); }});
   function field(l,el){ return h("div",{class:"field"},h("label",{text:l}),el); }
-  if(old){ iKind.value=isBonus(old)?"bonus":"desconto"; iWho.value=old.personId; iReason.value=old.reason; iValue.value=moneyInput(old.value); }
+  if(old){ iKind.value=old.kind==="13"||old.kind==="plr"||old.kind==="bonus"?old.kind:"desconto"; iWho.value=old.personId; iReason.value=old.reason; iValue.value=moneyInput(old.value); }
   openSheet(old?"Corrigir lançamento":"Novo lançamento",h("div",{class:"form"},
     field("Tipo",iKind),field("Pessoa",iWho),field("Data",iDate),field("Motivo",iReason),field("Valor (R$)",iValue),
     h("button",{class:"btn primary block",type:"button",text:"Salvar",onclick:function(){
       var value=parseMoney(iValue.value), reason=iReason.value.trim();
       if(!iWho.value){ toast("Escolha a pessoa."); return; }
       if(!iDate.value){ toast("Preencha a data."); return; }
-      if(!reason){ toast("Preencha o motivo."); return; }
+      if(!reason&&(iKind.value==="desconto"||iKind.value==="bonus")){ toast("Preencha o motivo."); return; }
       if(!(value>0)){ toast("Preencha o valor."); return; }
       if(old){
         syncDb();
@@ -1662,7 +1684,7 @@ function openDiscountForm(old){
       db.discounts.push({id:uid(),kind:iKind.value,personId:iWho.value,date:iDate.value,reason:reason,value:value,
         paid:false,paidAt:null,appliedQ:null,createdAt:new Date().toISOString()});
       ui.descAnchor=iDate.value;
-      closeSheet(); commit(iKind.value==="bonus"?"Bonificação salva.":"Desconto salvo.");
+      closeSheet(); commit(iKind.value==="desconto"?"Desconto salvo.":"Acréscimo salvo.");
     }})));
 }
 
@@ -1821,7 +1843,7 @@ function renderResumo(){
       ),
       h("div",{class:"detail"},
         days.map(function(e){ return h("div",{text:ddmm(e.date)+" — "+money(e.value)}); }),
-        disc.map(function(x){ return h("div",{text:ddmm(x.date)+" — "+x.reason+": "+signed(x)}); })
+        disc.map(function(x){ return h("div",{text:ddmm(x.date)+" — "+(x.reason||KIND_LABEL[x.kind]||"")+": "+signed(x)}); })
       )
     );
 
@@ -1863,8 +1885,8 @@ function buildSummaryMsg(p,info,r){
   var disc=periodDiscounts(p.id,r,info.entries);
   if(disc.length){
     lines.push("");
-    lines.push("Descontos e bônus:");
-    disc.forEach(function(x){ lines.push("- "+ddmm(x.date)+" "+x.reason+": "+signed(x)); });
+    lines.push("Descontos e acréscimos:");
+    disc.forEach(function(x){ lines.push("- "+ddmm(x.date)+" "+(x.reason||KIND_LABEL[x.kind]||"")+": "+signed(x)); });
   }
   lines.push("");
   lines.push("*Total: "+money(info.total-offVal(disc))+"*");
@@ -2200,7 +2222,7 @@ function payslipPage(pid,entries,q){
     row(e.date,"Diária - "+WDL[fromIso(e.date).getDay()]+(e.role?" ("+e.role+")":""),money(e.value));
   });
   disc.forEach(function(x){
-    row(x.date,(isBonus(x)?"Bonificação - ":"Desconto - ")+x.reason,(isBonus(x)?"+ ":"- ")+money(x.value),isBonus(x)?OK:RED);
+    row(x.date,extraName(x),(isBonus(x)?"+ ":"- ")+money(x.value),isBonus(x)?OK:RED);
   });
   y+=lh; box(40,y-2,515,1.5,GOLD); y-=20;
 
@@ -2208,7 +2230,7 @@ function payslipPage(pid,entries,q){
   function sum(label,value,color){ text(330,y,label,10,false,GRAY); right(y,value,10,true,color); y-=16; }
   if(disc.length){
     sum("Diárias ("+entries.length+")",money(gross));
-    if(plus) sum("Bonificações","+ "+money(plus),OK);
+    if(plus) sum("Acréscimos","+ "+money(plus),OK);
     if(minus) sum("Descontos","- "+money(minus),RED);
   }
   y-=18; box(320,y-6,235,28,GREEN);
@@ -2489,7 +2511,7 @@ function openPersonForm(existing){
     } else {
       var nDays=db.entries.filter(mine).length, nExtra=db.discounts.filter(mine).length;
       if(nDays||nExtra) body.appendChild(h("p",{class:"note",text:"Excluir apaga também "+
-        nDays+" dia(s) de escala e "+nExtra+" desconto(s)/bônus desta pessoa."}));
+        nDays+" dia(s) de escala e "+nExtra+" desconto(s)/acréscimo(s) desta pessoa."}));
       body.appendChild(confirmBtn("Excluir funcionário","Confirmar exclusão?","danger block",function(){
         syncDb();
         if(db.entries.concat(db.discounts).some(function(x){ return mine(x)&&x.paid; })){
