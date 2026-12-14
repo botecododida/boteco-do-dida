@@ -1,0 +1,130 @@
+<title>Cardápio Boteco do Dida</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap">
+<style>
+:root{
+  /* Layout: coluna única estreita para celular, categorias fixas no topo, foto à esquerda e preço à direita.
+     Cor: verde de garrafa e âmbar de chope, os mesmos do aplicativo do bar. */
+  --bg:#EDF0EA; --surface:#FFFFFF; --surface-2:#E4E9E1; --fg:#17261F; --muted:#56675D; --line:#D0D9CD;
+  --accent:#1E5A44; --accent-ink:#FFFFFF; --amber:#D9A21B; --amber-ink:#2B1F00;
+  --warn:#7A5600; --warn-soft:#FBEFC8; --crit:#A12D1B; --crit-soft:#F7DDD7;
+  --font-display:'Bricolage Grotesque','Avenir Next','Segoe UI',system-ui,sans-serif;
+  --font-body:'DM Sans','Segoe UI',system-ui,-apple-system,sans-serif;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0F1914; --surface:#17241D; --surface-2:#1F3027; --fg:#E7EFE9; --muted:#9AAEA2; --line:#2B3E33;
+    --accent:#5CC596; --accent-ink:#0B2218; --amber:#F2B833; --amber-ink:#2B1F00;
+    --warn:#F2C75C; --warn-soft:#3A2F0C; --crit:#F5937F; --crit-soft:#3E1D17; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0F1914; --surface:#17241D; --surface-2:#1F3027; --fg:#E7EFE9; --muted:#9AAEA2; --line:#2B3E33;
+  --accent:#5CC596; --accent-ink:#0B2218; --amber:#F2B833; --amber-ink:#2B1F00;
+  --warn:#F2C75C; --warn-soft:#3A2F0C; --crit:#F5937F; --crit-soft:#3E1D17; color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--font-body);font-size:16px;line-height:1.45;-webkit-text-size-adjust:100%}
+h1,h2,h3{font-family:var(--font-display);margin:0;line-height:1.15;text-wrap:balance}
+p{margin:0}
+a{color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.wrap{max-width:560px;margin:0 auto;padding-block:16px 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:16px}
+.draft{padding:10px 14px;border-radius:10px;background:var(--warn-soft);color:var(--warn);font-size:.85rem;font-weight:700}
+.head{display:flex;align-items:center;gap:14px}
+.mark{width:56px;height:56px;border-radius:14px;background:var(--amber);color:var(--amber-ink);display:grid;place-items:center;flex:none}
+.mark svg{width:34px;height:34px}
+h1{font-size:1.75rem;font-weight:700;letter-spacing:-.01em}
+.sub{color:var(--muted);font-size:.9rem}
+.cats{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;display:flex;gap:8px;overflow-x:auto;padding:8px 0;background:var(--bg);scrollbar-width:none}
+.cats::-webkit-scrollbar{display:none}
+.cat-btn{flex:none;min-height:40px;padding:6px 16px;border-radius:999px;border:1px solid var(--line);background:var(--surface);font:inherit;font-weight:700;font-size:.9rem;color:var(--fg);cursor:pointer}
+.cat-btn[aria-current="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.sec{display:flex;flex-direction:column;scroll-margin-top:calc(64px + env(safe-area-inset-top,0px))}
+.sec h2{font-size:1.25rem;color:var(--accent);padding-bottom:4px}
+.item{display:grid;grid-template-columns:80px minmax(0,1fr) auto;gap:2px 14px;align-items:start;padding:14px 0;border-top:1px solid var(--line)}
+.sec h2+.item{border-top:0}
+.ph{grid-row:1/4;width:80px;height:80px;border-radius:12px;background:var(--surface-2);color:var(--muted);display:grid;place-items:center;overflow:hidden}
+.ph img{width:100%;height:100%;object-fit:cover;display:block}
+.ph svg{width:44px;height:44px}
+.name{font-weight:700;overflow-wrap:anywhere}
+.desc{grid-column:2;color:var(--muted);font-size:.9rem}
+.price{grid-column:3;grid-row:1;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tag{grid-column:2;justify-self:start;margin-top:4px;padding:2px 9px;border-radius:999px;font-size:.74rem;font-weight:700;background:var(--crit-soft);color:var(--crit)}
+.foot{display:flex;flex-direction:column;gap:6px;padding-top:16px;border-top:1px solid var(--line);color:var(--muted);font-size:.9rem}
+.empty{color:var(--muted)}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.tile{display:flex;flex-direction:column;align-items:flex-start;gap:10px;min-height:112px;padding:16px;border-radius:16px;border:1px solid var(--line);background:var(--surface);color:var(--fg);font:inherit;text-align:left;cursor:pointer;text-decoration:none}
+.tile:active{background:var(--surface-2)}
+.tile .ic{width:44px;height:44px;border-radius:12px;background:var(--surface-2);color:var(--accent);display:grid;place-items:center;flex:none}
+.tile .ic svg{width:28px;height:28px}
+.tile b{font-family:var(--font-display);font-size:1.05rem;line-height:1.2;overflow-wrap:anywhere}
+.tile small{color:var(--muted);font-size:.82rem;margin-top:-6px}
+.back{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:6px 16px 6px 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface);font:inherit;font-weight:700;font-size:.9rem;color:var(--fg);cursor:pointer}
+.back svg{width:18px;height:18px}
+.sec h2{font-size:1.5rem}
+@media (min-width:420px){.tile{min-height:124px}}
+</style>
+
+<div class="wrap">
+  <div class="draft" id="draft" hidden>Rascunho com preços de exemplo. Confira os itens e preços antes de divulgar.</div>
+  <header class="head">
+    <div class="mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 11h14v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V11z"/><path d="M21 14h2.5a3 3 0 0 1 0 7H21"/><path d="M8 11a3 3 0 0 1 3-3 3 3 0 0 1 5 0 3 3 0 0 1 4 3"/></svg></div>
+    <div><h1>Boteco do Dida</h1><p class="sub">Cardápio · preços em reais</p></div>
+  </header>
+  <main id="menu"></main>
+  <footer class="foot">
+    <p>Peça ao garçom ou no balcão.</p>
+    <p>Siga <a href="https://www.instagram.com/boteco_do_dida/" target="_blank" rel="noopener">@boteco_do_dida</a> no Instagram.</p>
+  </footer>
+</div>
+
+<script>
+(() => {
+'use strict';
+const RASCUNHO = __RASCUNHO__;
+const MENU = __MENU__;
+const ORDER = ['Espetos', 'Porções', 'Cervejas', 'Caipirinhas', 'Gin e vodka', 'Drinks e doses', 'Licores', 'Vinhos', 'Whisky', 'Narguilé', 'Não alcoólicos', 'Sobremesas', 'Outros'];
+const BRL = new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const PH = {
+  'Espetos':'<path d="M8 40 40 8"/><path d="M16 20l6-6 4 4-6 6z"/><path d="M24 28l6-6 4 4-6 6z"/>',
+  'Porções':'<circle cx="24" cy="24" r="15"/><circle cx="24" cy="24" r="8"/>',
+  'Bebidas':'<path d="M20 6h8v8l4 6v22a2 2 0 0 1-2 2H18a2 2 0 0 1-2-2V20l4-6V6z"/><path d="M16 28h16"/>',
+  'Drinks':'<path d="M10 10h28L24 26z"/><path d="M24 26v14M16 40h16"/>'
+};
+PH['Cervejas'] = PH['Não alcoólicos'] = PH['Bebidas']; ['Caipirinhas','Gin e vodka','Drinks e doses','Licores','Vinhos','Whisky'].forEach(k => { PH[k] = PH['Drinks']; });
+const ph = cat => '<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (PH[cat] || '<circle cx="24" cy="24" r="12"/>') + '</svg>';
+const idx = c => { const i = ORDER.indexOf(c); return i < 0 ? 99 : i; };
+
+if (RASCUNHO) document.getElementById('draft').hidden = false;
+const items = MENU.filter(d => d.ativo !== false).sort((a, b) => idx(a.cat) - idx(b.cat) || (a.ordem || 0) - (b.ordem || 0));
+const cats = [];
+items.forEach(d => { if (cats.indexOf(d.cat) < 0) cats.push(d.cat); });
+
+const slug = c => String(c).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const bySlug = {}; cats.forEach(c => { bySlug[slug(c)] = c; });
+const mainEl = document.getElementById('menu');
+function show(){
+  const h = decodeURIComponent((location.hash || '').replace(/^#/, '')), c = h.indexOf('c-') === 0 ? bySlug[h.slice(2)] : null;
+  if (!c) { mainEl.innerHTML = cats.length ? '<p class="sub" style="margin-bottom:12px">Toque numa categoria para ver as opções.</p><div class="grid">' + cats.map(k => {
+    const n = items.filter(d => d.cat === k).length;
+    return '<a class="tile" href="#c-' + slug(k) + '"><span class="ic">' + ph(k) + '</span><b>' + esc(k) + '</b><small>' + n + (n === 1 ? ' opção' : ' opções') + '</small></a>';
+  }).join('') + '</div>' : '<p class="empty">Cardápio em atualização.</p>'; }
+  else { mainEl.innerHTML = '<a class="back" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Categorias</a><section class="sec"><h2>' + esc(c) + '</h2>' + items.filter(d => d.cat === c).map(d =>
+    '<div class="item"><div class="ph">' + (d.foto ? '<img src="' + esc(d.foto) + '" alt="' + esc(d.nome) + '" loading="lazy" data-cat="' + esc(d.cat) + '">' : ph(d.cat)) + '</div>' +
+    '<span class="name">' + esc(d.nome) + '</span><span class="price">' + BRL.format(d.preco) + '</span>' +
+    (d.desc ? '<span class="desc">' + esc(d.desc) + '</span>' : '') +
+    (d.esgotado ? '<span class="tag">Esgotado</span>' : '') + '</div>').join('') + '</section>'; }
+  window.scrollTo(0, 0);
+}
+window.addEventListener('hashchange', show);
+show();
+document.addEventListener('error', e => {
+  const t = e.target;
+  if (t && t.tagName === 'IMG' && t.dataset.cat) { t.parentNode.innerHTML = ph(t.dataset.cat); }
+}, true);
+})();
+</script>
