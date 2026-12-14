@@ -403,7 +403,7 @@ button.chip:hover { background: var(--surface-2); }
 </div>
 <div id="overlay"></div>
 
-<script src="firebase-config.js"></script>
+<script src="supabase-config.js"></script>
 <script>
 (function(){
 "use strict";
@@ -1897,14 +1897,16 @@ function buildSummaryMsg(p,info,r){
   return lines.join("\n");
 }
 
-/* ================== SINCRONIZAR CELULARES (Firebase) ================== */
+/* ================== SINCRONIZAR CELULARES (Supabase) ================== */
 /* O celular continua guardando tudo nele (funciona sem internet). Cada alteração entra numa
    fila que é enviada para a nuvem; o que chega da nuvem atualiza a tela na hora.
-   A configuração fica no arquivo firebase-config.js. */
-var FB_VER="10.12.2", FB_URL="https://www.gstatic.com/firebasejs/"+FB_VER+"/";
-var LINK_KEY=KEY+".nuvem", QUEUE_KEY=KEY+".fila";
-var cloud={ cfg:window.FIREBASE_CONFIG||null, fs:null, au:null, store:null, auth:null,
-  user:null, ready:false, loading:false, error:"", snap:{}, stops:[], sending:{}, linking:false };
+   A configuração fica no arquivo supabase-config.js; a estrutura do banco, em supabase/escala.sql. */
+var SB_LIB="vendor/supabase-2.120.0.js";
+var CLOUD_COLS=["people","entries","discounts","sends","confirms","config"];
+var LINK_KEY=KEY+".supabase", QUEUE_KEY=KEY+".fila-supabase";
+var cloud={ cfg:window.SUPABASE_CONFIG||null, sb:null, ch:null,
+  user:null, ready:false, loading:false, error:"", rows:null, allowed:false,
+  fetching:false, again:false, applied:null, flushing:false, linking:false };
 
 function linkedUid(){ try{ return localStorage.getItem(LINK_KEY); }catch(e){ return null; } }
 function readQueue(){ try{ return JSON.parse(localStorage.getItem(QUEUE_KEY)||"[]"); }catch(e){ return []; } }
@@ -1950,43 +1952,50 @@ function cloudQueue(beforeJson,after){
   if(!ops.length) return;
   addToQueue(ops); cloudFlush();
 }
+/* a mesma regra do banco (função aplicar): set junta campos ou cria, upd só junta se existir */
+function applyOp(rows,op){
+  var m=rows[op.c]; if(!m) return;
+  if(op.t==="del") delete m[op.id];
+  else if(op.t==="set") m[op.id]=Object.assign({},m[op.id],op.d);
+  else if(m[op.id]) m[op.id]=Object.assign({},m[op.id],op.d);
+}
+function isAccessError(err){ return !!err&&(err.code==="42501"||/sem_acesso|permission|row-level/i.test(err.message||"")); }
+var ACCESS_MSG="Esta conta ainda não tem acesso à escala. Peça para liberar.";
+var SEND_MAX=200;
 function cloudFlush(){
-  if(!cloud.ready||!cloud.user||linkedUid()!==cloud.user.uid) return;
-  var f=cloud.fs;
-  readQueue().forEach(function(op){
-    if(cloud.sending[op.n]) return;
-    cloud.sending[op.n]=true;
-    var ref=f.doc(cloud.store,op.c,op.id);
-    var p=op.t==="del"?f.deleteDoc(ref):op.t==="upd"?f.updateDoc(ref,op.d):f.setDoc(ref,op.d,{merge:true});
-    p.then(function(){ done(); },function(err){
-      /* alterar algo que outro celular já tirou: não há o que enviar */
-      if(err&&err.code==="not-found") return done();
-      delete cloud.sending[op.n];
-      cloud.error="A nuvem recusou o envio. Confira as regras do Firebase."; cloudRefresh();
-    });
-    function done(){
-      writeQueue(readQueue().filter(function(x){ return x.n!==op.n; }));
-      delete cloud.sending[op.n]; cloudRefresh();
+  if(!cloud.ready||!cloud.user||!cloud.allowed||linkedUid()!==cloud.user.id||cloud.flushing) return;
+  var batch=readQueue().slice(0,SEND_MAX);
+  if(!batch.length||!navigator.onLine) return;
+  cloud.flushing=true;
+  var ops=batch.map(function(o){ return o.t==="del"?{c:o.c,id:o.id,t:"del"}:{c:o.c,id:o.id,t:o.t,d:o.d}; });
+  cloud.sb.rpc("aplicar",{p_ops:ops}).then(function(r){
+    cloud.flushing=false;
+    if(r.error){
+      if(isAccessError(r.error)){ cloud.allowed=false; cloud.error=ACCESS_MSG; }
+      cloudRefresh(); return; /* sem internet ou falha passageira: tenta de novo depois */
     }
-  });
+    /* o que foi gravado já entra na cópia da nuvem: a tela não "volta" enquanto o aviso não chega */
+    batch.forEach(function(op){
+      if(cloud.rows) applyOp(cloud.rows,op);
+      if(cloud.applied) cloud.applied.push(op);
+    });
+    var sent={}; batch.forEach(function(o){ sent[o.n]=1; });
+    writeQueue(readQueue().filter(function(x){ return !sent[x.n]; }));
+    cloud.error=""; cloudRefresh();
+    if(readQueue().length) cloudFlush(); else cloudApply();
+  },function(){ cloud.flushing=false; cloudRefresh(); });
 }
 /* dados da nuvem + o que ainda está na fila deste celular */
 function cloudData(){
   var out={};
-  ["people","entries","discounts","sends","confirms"].forEach(function(c){
-    var m={};
-    cloud.snap[c].forEach(function(x){ m[x.id]=Object.assign({},x.data,{id:x.id}); });
+  CLOUD_COLS.forEach(function(c){
+    var m={}, src=cloud.rows[c];
+    Object.keys(src).forEach(function(id){ m[id]=Object.assign({},src[id],{id:id}); });
     out[c]=m;
   });
-  var cfg=cloud.snap.config.filter(function(x){ return x.id==="geral"; })[0];
-  out.functions=cfg&&cfg.data.functions||[]; out.cuts=cfg&&cfg.data.cuts||[];
-  readQueue().forEach(function(op){
-    if(op.c==="config"){ out.functions=op.d.functions; out.cuts=op.d.cuts||[]; return; }
-    var m=out[op.c];
-    if(op.t==="del") delete m[op.id];
-    else if(op.t==="set") m[op.id]=Object.assign({},m[op.id],op.d);
-    else if(m[op.id]) m[op.id]=Object.assign({},m[op.id],op.d);
-  });
+  readQueue().forEach(function(op){ applyOp(out,op); });
+  var cfg=out.config.geral;
+  var functions=cfg&&cfg.functions||[], cuts=cfg&&cfg.cuts||[];
   function list(m){
     return Object.keys(m).map(function(k){ return m[k]; }).sort(function(a,b){
       return String(a.createdAt||"").localeCompare(String(b.createdAt||""));
@@ -1996,13 +2005,13 @@ function cloudData(){
   entries.forEach(function(e){ e.paid=!!e.paid; e.paidAt=e.paidAt||null; });
   var discounts=list(out.discounts);
   discounts.forEach(function(x){ x.paid=!!x.paid; x.paidAt=x.paidAt||null; x.appliedQ=x.appliedQ||null; });
-  return normalizeDb({people:list(out.people),entries:entries,discounts:discounts,sends:list(out.sends),confirms:list(out.confirms),cuts:out.cuts.slice(),functions:out.functions.slice()});
+  return normalizeDb({people:list(out.people),entries:entries,discounts:discounts,sends:list(out.sends),confirms:list(out.confirms),cuts:cuts.slice(),functions:functions.slice()});
 }
-function snapshotsReady(){ return !!(cloud.snap.people&&cloud.snap.entries&&cloud.snap.discounts&&cloud.snap.sends&&cloud.snap.confirms&&cloud.snap.config); }
+function snapshotsReady(){ return !!cloud.rows; }
 function cloudApply(){
-  if(!snapshotsReady()||!cloud.user) return;
+  if(!snapshotsReady()||!cloud.user||!cloud.allowed) return;
   if(!linkedUid()){ cloudLink(); return; }
-  if(linkedUid()!==cloud.user.uid||dbLocked) return;
+  if(linkedUid()!==cloud.user.id||dbLocked) return;
   syncDb();
   var data=cloudData();
   var next={people:data.people,entries:data.entries,discounts:data.discounts,sends:data.sends,confirms:data.confirms,cuts:data.cuts,functions:data.functions,settings:db.settings};
@@ -2015,60 +2024,123 @@ function cloudApply(){
 }
 /* primeira conexão deste celular */
 function cloudLink(){
-  if(cloud.linking) return;
+  if(cloud.linking||dbLocked) return;
   cloud.linking=true;
   syncDb();
-  var cloudEmpty=!cloud.snap.people.length&&!cloud.snap.entries.length;
+  var nPeople=Object.keys(cloud.rows.people).length;
+  var cloudEmpty=!nPeople&&!Object.keys(cloud.rows.entries).length;
   var localHas=db.people.length||db.entries.length;
   if(!cloudEmpty&&localHas){
-    if(!confirm("A nuvem já tem dados ("+cloud.snap.people.length+" pessoas).\n\n"+
+    if(!confirm("A nuvem já tem dados ("+nPeople+" pessoas).\n\n"+
         "Os dados DESTE celular ("+db.people.length+" pessoas) serão trocados pelos da nuvem.\n\nContinuar?")){
       cloud.linking=false; cloudLogout(); return;
     }
   }
   try{
     if(!cloudEmpty&&localHas) localStorage.setItem(KEY+".antes-da-nuvem",JSON.stringify(db));
-    writeQueue(cloudEmpty?diffDb(emptyDb(),db).map(function(o){ o.n=uid(); return o; }):[]);
-    localStorage.setItem(LINK_KEY,cloud.user.uid);
+    var ops=[];
+    if(cloudEmpty){
+      /* nuvem vazia: este celular leva tudo o que tem, inclusive os OKs já recebidos */
+      ops=diffDb(emptyDb(),db);
+      (db.confirms||[]).forEach(function(c){ ops.push({c:"confirms",id:c.id,t:"set",d:{at:c.at}}); });
+    }
+    writeQueue(ops.map(function(o){ o.n=uid(); return o; }));
+    localStorage.setItem(LINK_KEY,cloud.user.id);
   }catch(e){ cloud.linking=false; toast("Sem espaço para salvar. Libere espaço no aparelho."); return; }
   cloud.linking=false;
   cloudApply(); render(); toast("Celular conectado!");
 }
-function stopListening(){ cloud.stops.forEach(function(f){ f(); }); cloud.stops=[]; cloud.snap={}; }
+/* lê tudo do banco, de 1000 em 1000 */
+function fetchRows(){
+  var rows={}, PAGE=1000;
+  CLOUD_COLS.forEach(function(c){ rows[c]={}; });
+  function page(from){
+    return cloud.sb.from("docs").select("col,id,data").order("col").order("id").range(from,from+PAGE-1).then(function(r){
+      if(r.error) throw r.error;
+      r.data.forEach(function(x){ if(rows[x.col]) rows[x.col][x.id]=x.data; });
+      return r.data.length<PAGE?rows:page(from+PAGE);
+    });
+  }
+  return page(0);
+}
+function cloudLoad(){
+  if(!cloud.user) return;
+  if(cloud.fetching){ cloud.again=true; return; }
+  cloud.fetching=true; cloud.again=false; cloud.applied=[];
+  var who=cloud.user.id;
+  cloud.sb.rpc("tem_acesso").then(function(r){
+    if(r.error) throw r.error;
+    if(r.data!==true) throw {code:"42501"};
+    return fetchRows();
+  }).then(function(rows){
+    cloud.fetching=false;
+    if(!cloud.user||cloud.user.id!==who) return;
+    /* o que este celular gravou enquanto a leitura estava a caminho */
+    cloud.applied.forEach(function(op){ applyOp(rows,op); });
+    cloud.applied=null; cloud.rows=rows; cloud.allowed=true; cloud.error="";
+    cloudApply(); cloudRefresh();
+    if(cloud.again) cloudLoad();
+  },function(err){
+    cloud.fetching=false; cloud.applied=null;
+    if(!cloud.user||cloud.user.id!==who) return;
+    if(isAccessError(err)){ cloud.allowed=false; cloud.error=ACCESS_MSG; }
+    cloudRefresh(); /* sem internet: tenta de novo depois */
+  });
+}
+/* aviso do banco: alguém mudou alguma coisa */
+function onCloudChange(p){
+  if(cloud.fetching){ cloud.again=true; return; }
+  if(!cloud.rows) return;
+  var row=p.eventType==="DELETE"?p.old:p["new"];
+  if(!row||!cloud.rows[row.col]) return;
+  if(p.eventType==="DELETE") delete cloud.rows[row.col][row.id];
+  else cloud.rows[row.col][row.id]=row.data;
+  cloudApply(); cloudRefresh();
+}
+function stopListening(){
+  if(cloud.ch&&cloud.sb) cloud.sb.removeChannel(cloud.ch);
+  cloud.ch=null; cloud.rows=null; cloud.allowed=false; cloud.again=false;
+}
 function startListening(){
   stopListening();
-  ["people","entries","discounts","sends","confirms","config"].forEach(function(c){
-    cloud.stops.push(cloud.fs.onSnapshot(cloud.fs.collection(cloud.store,c),{includeMetadataChanges:true},function(q){
-      /* só vale o que veio do servidor: uma cópia vazia sem internet não apaga nada */
-      if(q.metadata.fromCache) return;
-      cloud.error="";
-      cloud.snap[c]=q.docs.map(function(d){ return {id:d.id,data:d.data()}; });
-      cloudApply(); cloudRefresh();
-    },function(){
-      cloud.error="Sem permissão para ler a nuvem. Confira o e-mail e as regras do Firebase."; cloudRefresh();
-    }));
+  cloud.ch=cloud.sb.channel("escala-docs")
+    .on("postgres_changes",{event:"*",schema:"public",table:"docs"},onCloudChange)
+    .subscribe(function(status){
+      /* conectou (ou reconectou): relê tudo, para não perder o que mudou no meio */
+      if(status==="SUBSCRIBED") cloudLoad();
+    });
+  cloudLoad();
+}
+function loadScript(src){
+  return new Promise(function(ok,fail){
+    var s=document.createElement("script"); s.src=src; s.onload=ok; s.onerror=fail;
+    document.head.appendChild(s);
   });
 }
 function cloudStart(){
   if(!cloud.cfg||cloud.ready||cloud.loading) return;
   cloud.loading=true;
-  Promise.all([import(FB_URL+"firebase-app.js"),import(FB_URL+"firebase-auth.js"),import(FB_URL+"firebase-firestore.js")])
-  .then(function(m){
-    var app=m[0].initializeApp(cloud.cfg);
-    cloud.au=m[1]; cloud.fs=m[2];
-    cloud.auth=cloud.au.getAuth(app); cloud.store=cloud.fs.getFirestore(app);
+  (window.supabase?Promise.resolve():loadScript(SB_LIB)).then(function(){
+    cloud.sb=window.supabase.createClient(cloud.cfg.url,cloud.cfg.key,
+      {auth:{persistSession:true,autoRefreshToken:true,storageKey:KEY+".supabase-sessao"}});
     cloud.ready=true; cloud.loading=false; cloud.error="";
-    cloud.au.onAuthStateChanged(cloud.auth,function(user){
-      cloud.user=user; cloud.sending={};
-      if(user) startListening(); else stopListening();
-      cloudRefresh();
+    cloud.sb.auth.onAuthStateChange(function(ev,session){
+      var user=session&&session.user||null;
+      var changed=(user&&user.id)!==(cloud.user&&cloud.user.id);
+      cloud.user=user;
+      /* fora do aviso de login: chamar o banco dentro dele pode travar */
+      if(changed) setTimeout(function(){
+        if(cloud.user) startListening(); else { stopListening(); cloud.error=""; }
+        cloudRefresh();
+      },0);
+      else cloudRefresh();
     });
   }).catch(function(){ cloud.loading=false; cloudRefresh(); });
 }
 function cloudLogout(){
   try{ localStorage.removeItem(LINK_KEY); localStorage.removeItem(QUEUE_KEY); }catch(e){}
-  stopListening(); cloud.sending={};
-  if(cloud.ready) cloud.au.signOut(cloud.auth);
+  stopListening(); cloud.error="";
+  if(cloud.ready) cloud.sb.auth.signOut({scope:"local"}).catch(function(){});
   render();
 }
 function cloudStatus(){
@@ -2089,7 +2161,7 @@ function renderCloud(main){
   addChild(main,h("p",{class:"section-title",text:"Sincronizar celulares",style:"margin-top:28px;"}));
   var box=h("div",{style:"display:flex;flex-direction:column;gap:8px;"});
   if(!cloud.cfg){
-    box.appendChild(h("p",{class:"note",text:"A sincronização ainda não foi configurada (arquivo firebase-config.js)."}));
+    box.appendChild(h("p",{class:"note",text:"A sincronização ainda não foi configurada (arquivo supabase-config.js)."}));
   } else {
     box.appendChild(h("p",{class:"note",id:"cloud-status",role:"status",text:cloudStatus()}));
     if(!cloud.user){
@@ -2106,20 +2178,40 @@ function openLogin(){
   if(!cloud.ready){ cloudStart(); toast("Sem conexão com a nuvem. Confira a internet e tente de novo."); return; }
   var iMail=h("input",{type:"email",autocomplete:"username"});
   var iPass=h("input",{type:"password",autocomplete:"current-password"});
-  var btn=h("button",{class:"btn primary block",type:"button",text:"Entrar",onclick:function(){
-    btn.disabled=true;
-    cloud.au.signInWithEmailAndPassword(cloud.auth,iMail.value.trim(),iPass.value).then(closeSheet,function(){
-      btn.disabled=false; toast("Não entrou. Confira e-mail, senha e internet.");
-    });
-  }});
+  function go(create){
+    var mail=iMail.value.trim(), pass=iPass.value;
+    if(!mail||pass.length<6){ toast("Preencha o e-mail e uma senha de pelo menos 6 letras ou números."); return; }
+    btn.disabled=btnNew.disabled=true;
+    var p=create?cloud.sb.auth.signUp({email:mail,password:pass}):cloud.sb.auth.signInWithPassword({email:mail,password:pass});
+    p.then(function(r){
+      btn.disabled=btnNew.disabled=false;
+      if(r.error){
+        toast(create?"Não deu para criar a conta. Ela já existe? Toque em Entrar.":"Não entrou. Confira e-mail, senha e internet.");
+        return;
+      }
+      closeSheet();
+      if(create&&!r.data.session) toast("Conta criada. Abra o e-mail, confirme e depois toque em Entrar.");
+    },function(){ btn.disabled=btnNew.disabled=false; toast("Sem internet. Tente de novo."); });
+  }
+  var btn=h("button",{class:"btn primary block",type:"button",text:"Entrar",onclick:function(){ go(false); }});
+  var btnNew=h("button",{class:"btn block",type:"button",text:"Primeira vez: criar a conta",onclick:function(){ go(true); }});
   openSheet("Conectar celular",h("div",{class:"form"},
     h("p",{class:"note",text:"Use o mesmo e-mail e senha em todos os celulares."}),
     h("div",{class:"field"},h("label",{text:"E-mail"}),iMail),
     h("div",{class:"field"},h("label",{text:"Senha"}),iPass),
-    btn));
+    btn,btnNew));
 }
-window.addEventListener("online",function(){ cloudStart(); cloudFlush(); cloudRefresh(); });
+window.addEventListener("online",function(){ cloudStart(); cloudFlush(); if(cloud.user&&(!cloud.rows||readQueue().length)) cloudLoad(); cloudRefresh(); });
 window.addEventListener("offline",cloudRefresh);
+/* celular volta da tela apagada: confere se perdeu algum aviso e tenta enviar o que ficou */
+document.addEventListener("visibilitychange",function(){
+  if(document.visibilityState==="visible"&&cloud.user){ cloudLoad(); cloudFlush(); }
+});
+setInterval(function(){
+  if(!cloud.user||!navigator.onLine) return;
+  if(readQueue().length) cloudFlush();
+  if(!cloud.rows&&!cloud.fetching) cloudLoad();
+},20000);
 
 /* ================== HOLERITE (PDF) ================== */
 function ddmmaaaa(s){ return ddmm(s)+"/"+s.slice(0,4); }
