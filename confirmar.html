@@ -26,7 +26,7 @@
   <button id="ok" type="button" hidden>OK, recebi minha escala</button>
   <p id="msg" role="status"></p>
 </main>
-<script src="firebase-config.js"></script>
+<script src="supabase-config.js"></script>
 <script>
 (function(){
   var $=function(id){ return document.getElementById(id); };
@@ -50,18 +50,21 @@
   var key="botecoDida.ok."+data.t;
   function done(){ $("ok").hidden=true; $("msg").textContent="✅ Confirmado! O Boteco do Dida já recebeu o seu OK."; }
   try{ if(localStorage.getItem(key)){ done(); return; } }catch(e){}
-  var cfg=window.FIREBASE_CONFIG;
+  var cfg=window.SUPABASE_CONFIG;
   if(!cfg){ $("msg").textContent="Confirmação indisponível. Responda no WhatsApp."; return; }
   $("ok").hidden=false;
   $("ok").onclick=function(){
     $("ok").disabled=true; $("msg").textContent="Enviando...";
-    fetch("https://firestore.googleapis.com/v1/projects/"+encodeURIComponent(cfg.projectId)+
-      "/databases/(default)/documents/confirms?documentId="+data.t+"&key="+encodeURIComponent(cfg.apiKey),
-      {method:"POST",headers:{"Content-Type":"application/json"},
-       body:JSON.stringify({fields:{at:{stringValue:new Date().toISOString()}}})})
-    .then(function(r){
-      /* 409: este OK já tinha sido registrado */
-      if(!r.ok&&r.status!==409) throw 0;
+    /* só grava se esta escala foi enviada pelo app (o banco confere o código do link) */
+    fetch(cfg.url+"/rest/v1/rpc/confirmar_escala",
+      {method:"POST",headers:{"Content-Type":"application/json",apikey:cfg.key},
+       body:JSON.stringify({p_token:data.t,p_at:new Date().toISOString()})})
+    .then(function(r){ if(!r.ok) throw 0; return r.json(); })
+    .then(function(ok){
+      if(ok!==true){
+        $("msg").textContent="Esta escala não está mais valendo. Peça a escala de novo.";
+        return;
+      }
       try{ localStorage.setItem(key,"1"); }catch(e){}
       done();
     }).catch(function(){
