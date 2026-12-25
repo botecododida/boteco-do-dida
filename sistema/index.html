@@ -217,6 +217,27 @@ label{display:flex;flex-direction:column;gap:4px;font-size:.82rem;font-weight:60
 .order-head{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}
 .order-nums{display:flex;gap:6px 16px;flex-wrap:wrap;font-size:.82rem;color:var(--muted);font-variant-numeric:tabular-nums}
 .order-nums b{color:var(--fg)}
+.nf-fotos,.nf-sec{display:flex;flex-direction:column;gap:10px}
+.nf-thumbs{display:flex;flex-wrap:wrap;gap:8px}
+.nf-thumb{position:relative;width:84px;height:110px;border-radius:8px;overflow:hidden;border:1px solid var(--line);background:var(--surface-2)}
+.nf-thumb img{width:100%;height:100%;object-fit:cover}
+.nf-x{position:absolute;top:2px;right:2px;width:32px;height:32px;border-radius:50%;border:0;background:rgba(0,0,0,.65);color:#fff;font-size:1.2rem;cursor:pointer}
+.nf-up{position:absolute;inset:auto 0 0 0;background:rgba(0,0,0,.6);color:#fff;font-size:.75rem;text-align:center;padding:4px}
+.nf-btns,.nf-radio,.nf-acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.nf-acts{margin-top:6px}
+.nf-sec-head{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline}
+.nf-item,.nf-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.nf-item{padding:10px;border:1px solid var(--line);border-radius:10px}
+.nf-item .nf-i-nome{grid-column:1/-1}
+.nf-parc{display:grid;grid-template-columns:auto 1fr 1fr;gap:10px;align-items:end;margin-top:6px}
+.nf-parc span{font-weight:700;padding-bottom:12px}
+.nf-err{color:var(--crit);font-weight:700;margin:0}
+.nf-err:empty{display:none}
+.foto-view{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.92);display:flex;flex-direction:column}
+.foto-bar{display:flex;gap:8px;align-items:center;justify-content:flex-end;padding:10px;color:#fff}
+.foto-bar span{margin-right:auto}
+.foto-img{flex:1;overflow:auto;display:flex;align-items:flex-start;justify-content:center;color:#fff}
+.foto-img img{max-width:100%;height:auto}
 .more-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
 .more-grid a{display:flex;flex-direction:column;gap:6px;padding:14px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--fg);text-decoration:none;font-weight:700}
 .more-grid svg{width:24px;height:24px;fill:none;stroke:var(--accent);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
@@ -459,6 +480,76 @@ label{display:flex;flex-direction:column;gap:4px;font-size:.82rem;font-weight:60
       <div class="panel"><ul class="list" id="txList" data-dyn></ul></div>
     </section>
 
+    <!-- NOTAS DE ENTRADA (só master) -->
+    <section id="v-notas" class="view" hidden>
+      <div class="toolbar">
+        <div><h2 class="date">Notas de entrada</h2><p class="hint">Lance toda nota e cupom fiscal de compra. Os itens entram no estoque e o pagamento vai para as contas a pagar.</p></div>
+        <button class="btn primary" type="button" data-act="nf-nova">+ Lançar nota</button>
+      </div>
+      <form id="notaForm" class="form" hidden novalidate>
+        <div class="wide nf-fotos">
+          <b>Foto da nota</b>
+          <div class="nf-thumbs" id="nfThumbs"></div>
+          <div class="nf-btns"><button class="btn" type="button" data-act="nf-camera">📷 Tirar foto da nota</button><button class="btn" type="button" data-act="nf-galeria">Escolher da galeria</button></div>
+          <p class="hint">A foto fica guardada junto com a nota, só para o master.</p>
+        </div>
+        <label for="nf-tipo">Tipo<select id="nf-tipo" name="tipo"><option value="cupom">Cupom fiscal</option><option value="nfe">Nota fiscal</option><option value="recibo">Recibo/outro</option></select></label>
+        <label class="wide" for="nf-forn">Fornecedor<input id="nf-forn" name="forn" type="text" maxlength="80" list="nfFornList" autocomplete="off" placeholder="Ex.: Atacadão"></label>
+        <datalist id="nfFornList"></datalist>
+        <label for="nf-cnpj">CNPJ (opcional)<input id="nf-cnpj" name="cnpj" type="text" inputmode="numeric" maxlength="18" autocomplete="off"></label>
+        <label for="nf-num">Número da nota (opcional)<input id="nf-num" name="num" type="text" maxlength="20" autocomplete="off"></label>
+        <label for="nf-data">Data da compra<input id="nf-data" name="data" type="date"></label>
+        <label for="nf-cat">Categoria<select id="nf-cat" name="cat"><option>Insumos</option><option>Fixas</option><option>Pessoal</option><option>Taxas</option><option>Outros</option></select></label>
+        <div class="wide nf-sec">
+          <div class="nf-sec-head"><b>Itens da nota</b><span class="hint">Cada item soma no estoque.</span></div>
+          <div id="nfItens"></div>
+          <button class="btn" type="button" data-act="nf-item-add">+ Item</button>
+        </div>
+        <label for="nf-total">Valor total da nota (R$)<input id="nf-total" name="total" type="number" step="0.01" min="0" inputmode="decimal"></label>
+        <p class="wide hint" id="nfSoma"></p>
+        <div class="wide nf-sec">
+          <div class="nf-sec-head"><b>Pagamento</b></div>
+          <div class="nf-radio">
+            <label class="check" for="nf-st-pago"><input id="nf-st-pago" name="status" type="radio" value="pago">Já foi paga</label>
+            <label class="check" for="nf-st-apagar"><input id="nf-st-apagar" name="status" type="radio" value="apagar" checked>Ainda vai ser paga</label>
+          </div>
+          <div class="nf-grid">
+            <label for="nf-forma">Forma de pagamento<select id="nf-forma" name="forma"><option>Boleto</option><option>Pix</option><option>Dinheiro</option><option>Cartão de débito</option><option>Cartão de crédito</option><option>Transferência</option></select></label>
+            <label for="nf-pagoem" data-nf-pago hidden>Data do pagamento<input id="nf-pagoem" name="pagoem" type="date"></label>
+            <label for="nf-nparc" data-nf-apagar>Parcelas<select id="nf-nparc" name="nparc"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option><option>11</option><option>12</option></select></label>
+            <label for="nf-venc1" data-nf-apagar>Primeiro vencimento<input id="nf-venc1" name="venc1" type="date"></label>
+          </div>
+          <div id="nfParcelas" data-nf-apagar></div>
+        </div>
+        <label class="wide" for="nf-obs">Observação<input id="nf-obs" name="obs" type="text" maxlength="120" autocomplete="off"></label>
+        <p class="wide nf-err" id="nfErr" role="alert"></p>
+        <div class="actions"><button class="btn primary" type="submit">Salvar nota</button><button class="btn" type="button" data-act="nf-cancelar">Cancelar</button></div>
+      </form>
+      <div class="chips" id="nfChips" role="group" aria-label="Filtrar notas"></div>
+      <div class="panel"><div class="panel-head"><h2 id="nfCount">Notas</h2><p class="hint">As mais recentes primeiro.</p></div><ul class="list" id="nfList" data-dyn></ul></div>
+      <input type="file" id="nfCamInput" accept="image/*" capture="environment" hidden>
+      <input type="file" id="nfGalInput" accept="image/*" multiple hidden>
+    </section>
+
+    <!-- CONTAS A PAGAR (só master) -->
+    <section id="v-pagar" class="view" hidden>
+      <div><h2 class="date">Contas a pagar</h2><p class="hint">Parcelas das notas de entrada e contas avulsas (luz, aluguel, gás).</p></div>
+      <div class="stats" id="cpStats"></div>
+      <div class="toolbar">
+        <div class="chips" id="cpChips" role="group" aria-label="Filtrar contas"></div>
+        <button class="btn primary" type="button" data-act="toggle-form" data-form="contaForm" aria-expanded="false" aria-controls="contaForm">+ Nova conta</button>
+      </div>
+      <form id="contaForm" class="form" hidden>
+        <label class="wide" for="cp-desc">Descrição<input id="cp-desc" name="desc" type="text" required maxlength="80" placeholder="Ex.: Conta de luz"></label>
+        <label for="cp-cat">Categoria<select id="cp-cat" name="cat"><option>Fixas</option><option>Insumos</option><option>Pessoal</option><option>Taxas</option><option>Outros</option></select></label>
+        <label for="cp-valor">Valor (R$)<input id="cp-valor" name="valor" type="number" step="0.01" min="0" inputmode="decimal" required></label>
+        <label for="cp-venc">Vencimento<input id="cp-venc" name="venc" type="date" required></label>
+        <label for="cp-forma">Forma de pagamento<select id="cp-forma" name="forma"><option>Boleto</option><option>Pix</option><option>Dinheiro</option><option>Cartão de crédito</option><option>Débito automático</option><option>Transferência</option></select></label>
+        <div class="actions"><button class="btn primary" type="submit">Salvar conta</button><button class="btn" type="button" data-act="toggle-form" data-form="contaForm">Cancelar</button></div>
+      </form>
+      <div class="panel"><ul class="list" id="cpList" data-dyn></ul></div>
+    </section>
+
     <!-- IFOOD -->
     <section id="v-ifood" class="view" hidden>
       <div class="panel">
@@ -504,6 +595,8 @@ const ICON = {
   taxa:'M12 3v18M16 7.5C16 6 14.5 5 12 5S8 6 8 8s1.5 2.5 4 3 4 1 4 3-1.5 3-4 3-4-1-4-2.5',
   cupons:'M3 8a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4V8zM14 6v12',
   estoque:'M3 7l9-4 9 4-9 4-9-4zM3 7v10l9 4 9-4V7M12 11v10',
+  notas:'M7 3h7l5 5v13H7V3zM14 3v5h5M10 12h6M10 16h6',
+  pagar:'M4 5h16v15H4V5zM4 9h16M8 3v4M16 3v4M8 14l2 2 4-4',
   financeiro:'M3 7h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7zM3 7l12-3v3M16 14h2',
   ifood:'M5 8h14l-1 12H6L5 8zM9 8a3 3 0 0 1 6 0',
   equipe:'M16 19v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 17.5V19M10 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM20 19v-1.5a3.5 3.5 0 0 0-2.5-3.3M15 5.2a3 3 0 0 1 0 5.6'
@@ -545,7 +638,7 @@ const chip = (act, v, label, on) => '<button class="chip" data-act="' + act + '"
 /* ---------- estado ---------- */
 let db = null, assets = null, userCap = null, uid = null, isAdmin = false, isMaster = false, realAdmin = false, realMaster = false, resolved = false, connErr = null;
 const t0 = Date.now();
-const D = {config:{taxaGarcom:10, couvert:20}, menu:[], estoque:[], comandas:[], itens:[], garcons:[], vendas:[], saldos:[], repasses:[], tx:[], cupons:[], clientes:[], ifood:[], acessos:[], baixas:[], contagem:[], meReq:null};
+const D = {config:{taxaGarcom:10, couvert:20}, menu:[], estoque:[], comandas:[], itens:[], garcons:[], vendas:[], saldos:[], repasses:[], tx:[], cupons:[], clientes:[], ifood:[], acessos:[], baixas:[], contagem:[], notas:[], meReq:null};
 const L = {};
 const ui = {view:'comandas', sel:null, mine:true, addCat:'Todos', menuMode:'customer', prodDest:'cozinha', relDays:7, sound:false, fin:'todos', sf:'todos', q:'', repasseFor:null, photoFor:null, armed:null, cliCupom:null};
 
@@ -574,7 +667,7 @@ function subscribe(){
   db.doc('config/geral').onSnapshot(s => { if (s.exists) D.config = Object.assign({taxaGarcom:10, couvert:20}, s.data()); L.config = true; schedule(); }, () => { L.config = true; });
   db.doc('pedidos_acesso/' + uid).onSnapshot(s => { D.meReq = s.exists ? Object.assign({}, s.data()) : null; L.req = true; schedule(); }, () => { L.req = true; schedule(); });
   if (isAdmin) { col('cupons','cupons'); col('baixas','baixas'); }
-  if (isMaster) { col('tx','tx'); col('ifood','ifood'); col('pedidos_acesso','acessos'); }
+  if (isMaster) { col('notas','notas'); col('tx','tx'); col('ifood','ifood'); col('pedidos_acesso','acessos'); }
 }
 let dl = null, dsk = null, instState = null;
 async function boot(){
@@ -988,15 +1081,15 @@ function renderGate(g){
 
 function navFor(r){
   if (r === 'gerente') return {bar:['comandas','producao','cardapio','relatorios'], more:['cupons','estoque']};
-  if (r === 'admin') return {bar:['comandas','producao','cardapio','relatorios'], more:['resumo','taxa','cupons','estoque','financeiro','ifood','equipe']};
+  if (r === 'admin') return {bar:['comandas','producao','cardapio','relatorios'], more:['resumo','taxa','cupons','estoque','notas','pagar','financeiro','ifood','equipe']};
   if (r === 'garcom') return {bar:['comandas','cardapio'], more:[]};
   return {bar:['producao','cardapio'], more:[]};
 }
 function navLabel(id, r){
-  const m = {comandas:'Comandas', producao:'Produção', cardapio:'Cardápio', relatorios: r === 'admin' || r === 'gerente' ? 'Relatórios' : 'Desempenho', resumo:'Resumo', taxa: r === 'admin' ? 'Taxa ' + PCT.format(taxaPct()) + '%' : 'Minha taxa', cupons:'Cupons', estoque:'Estoque', financeiro:'Finanças', ifood:'iFood', equipe:'Equipe'};
+  const m = {comandas:'Comandas', producao:'Produção', cardapio:'Cardápio', relatorios: r === 'admin' || r === 'gerente' ? 'Relatórios' : 'Desempenho', resumo:'Resumo', taxa: r === 'admin' ? 'Taxa ' + PCT.format(taxaPct()) + '%' : 'Minha taxa', cupons:'Cupons', estoque:'Estoque', financeiro:'Finanças', notas:'Notas de entrada', pagar:'Contas a pagar', ifood:'iFood', equipe:'Equipe'};
   return m[id];
 }
-const MORE_HINT = {resumo:'Visão geral do dia', taxa:'Controle separado dos garçons', cupons:'Descontos e clientes', estoque:'Validade e quantidades', financeiro:'Caixa, contas e DRE', ifood:'Pedidos de demonstração', equipe:'Garçons e acessos'};
+const MORE_HINT = {resumo:'Visão geral do dia', taxa:'Controle separado dos garçons', cupons:'Descontos e clientes', estoque:'Validade e quantidades', financeiro:'Caixa, contas e DRE', notas:'Compras com foto da nota', pagar:'Vencimentos e pagamentos', ifood:'Pedidos de demonstração', equipe:'Garçons e acessos'};
 const svg = id => '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + ICON[id] + '"/></svg>';
 
 function setView(v){ try { localStorage.setItem('dida_view', v); } catch (e) {} ui.viewAs = v; isMaster = realMaster && v === 'admin'; isAdmin = realAdmin && (v === 'admin' || v === 'gerente'); ui.alerts = []; }
@@ -1372,13 +1465,181 @@ function renderResumo(){
 }
 
 /* ---------- navegação e desenho ---------- */
+/* ===== NOTAS DE ENTRADA e CONTAS A PAGAR (só o master) ===== */
+const EST_CATS = ['Bebidas','Carnes','Hortifruti','Laticínios','Mercearia','Outros'];
+const NF_TIPO = {cupom:'Cupom fiscal', nfe:'Nota fiscal', recibo:'Recibo'};
+const nf = {fotos:[], busy:0};
+const normNome = s => String(s || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
+const estPorNome = nome => { const k = normNome(nome); return k ? D.estoque.find(p => normNome(p.nome) === k) : null; };
+function addMonths(s, k){ const a = s.split('-').map(Number), d = new Date(a[0], a[1] - 1 + k, 1), last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(); d.setDate(Math.min(a[2], last)); return iso(d); }
+const cents = v => Math.round(v * 100);
+function nfItemRow(){
+  const opt = l => l.map(x => '<option>' + x + '</option>').join('');
+  return '<div class="nf-item">' +
+    '<label class="nf-i-nome">Item<input name="i-nome" type="text" maxlength="60" list="nfEstList" autocomplete="off" placeholder="Ex.: Cerveja lata"></label>' +
+    '<label>Quantidade<input name="i-qtd" type="number" step="any" min="0" inputmode="decimal" value="1"></label>' +
+    '<label>Unidade<select name="i-un"><option value="un">unidade</option><option value="kg">kg</option><option value="L">litro</option></select></label>' +
+    '<label>Valor do item (R$)<input name="i-valor" type="number" step="0.01" min="0" inputmode="decimal" placeholder="total da linha"></label>' +
+    '<label>Categoria<select name="i-cat">' + opt(EST_CATS) + '</select></label>' +
+    '<label>Validade (opcional)<input name="i-val" type="date"></label>' +
+    '<button class="linkbtn" type="button" data-act="nf-item-rm">Tirar este item</button></div>';
+}
+function nfItens(){
+  return $$('#nfItens .nf-item').map(r => { const q = s => r.querySelector('[name="' + s + '"]').value; return {nome:q('i-nome').trim(), qtd:num(q('i-qtd')), un:q('i-un'), valor:num(q('i-valor')), cat:q('i-cat'), val:q('i-val')}; }).filter(i => i.nome);
+}
+function nfStatus(){ const f = $('#notaForm'), pago = f.elements.status.value === 'pago'; $$('#notaForm [data-nf-pago]').forEach(x => { x.hidden = !pago; }); $$('#notaForm [data-nf-apagar]').forEach(x => { x.hidden = pago; }); if (!pago) nfParcelas(); }
+function nfTotal(){ const f = $('#notaForm'), soma = nfItens().reduce((a, i) => a + i.valor, 0), t = num(f.elements.total.value); $('#nfSoma').textContent = soma > 0 ? 'Soma dos itens: ' + money(soma) + (t > 0 && cents(t) !== cents(soma) ? ' (diferente do total da nota; confira descontos e frete)' : '') : ''; f.elements.total.placeholder = soma > 0 ? NUM.format(soma) : ''; return t > 0 ? t : soma; }
+function nfParcelas(){
+  const f = $('#notaForm'), n = +f.elements.nparc.value || 1, v1 = f.elements.venc1.value, tot = nfTotal(), box = $('#nfParcelas');
+  if (n < 2) { box.innerHTML = ''; return; }
+  const base = Math.floor(cents(tot) / n);
+  let h = '<p class="hint">Confira as datas e os valores de cada parcela:</p>';
+  for (let i = 0; i < n; i++) {
+    const val = (i === n - 1 ? cents(tot) - base * (n - 1) : base) / 100;
+    h += '<div class="nf-parc"><span>' + (i + 1) + 'ª</span><label>Vencimento<input name="p-venc" type="date" value="' + (v1 ? addMonths(v1, i) : '') + '"></label><label>Valor (R$)<input name="p-valor" type="number" step="0.01" min="0" inputmode="decimal" value="' + (tot > 0 ? val.toFixed(2) : '') + '"></label></div>';
+  }
+  box.innerHTML = h;
+}
+function nfThumbs(){
+  $('#nfThumbs').innerHTML = nf.fotos.map((p, i) => '<div class="nf-thumb">' + (p.url ? '<img src="' + p.url + '" alt="Foto ' + (i + 1) + ' da nota">' : '') + (p.id ? '<button class="nf-x" type="button" data-act="nf-foto-rm" data-v="' + i + '" aria-label="Tirar a foto ' + (i + 1) + '">×</button>' : '<span class="nf-up">Enviando…</span>') + '</div>').join('');
+}
+async function nfAddFotos(files){
+  for (const file of files) {
+    const p = {id:null, url:URL.createObjectURL(file)}; nf.fotos.push(p); nf.busy++; nfThumbs();
+    try { const blob = await resizeImg(file, 2200); p.id = await window.__notasFotos.upload(blob); }
+    catch (e) { console.error(e); nf.fotos = nf.fotos.filter(x => x !== p); URL.revokeObjectURL(p.url); toast('Não foi possível enviar a foto. Confira a internet e tente de novo.'); }
+    finally { nf.busy--; nfThumbs(); }
+  }
+}
+function nfLimpaFotos(apagar){
+  const ids = nf.fotos.map(p => p.id).filter(Boolean);
+  nf.fotos.forEach(p => { if (p.url) URL.revokeObjectURL(p.url); }); nf.fotos = [];
+  if (apagar && ids.length) window.__notasFotos.remove(ids).catch(() => {});
+}
+function nfAbrir(){
+  const f = $('#notaForm'); f.reset(); nfLimpaFotos(true);
+  $('#nfItens').innerHTML = nfItemRow(); $('#nfErr').textContent = ''; $('#nfThumbs').innerHTML = ''; $('#nfParcelas').innerHTML = ''; $('#nfSoma').textContent = '';
+  f.elements.data.value = addDays(0); f.elements.pagoem.value = addDays(0);
+  $('#nfEstList') || f.insertAdjacentHTML('beforeend', '<datalist id="nfEstList"></datalist>');
+  $('#nfEstList').innerHTML = D.estoque.map(p => '<option value="' + esc(p.nome) + '">').join('');
+  $('#nfFornList').innerHTML = Array.from(new Set(D.notas.map(n => n.forn).filter(Boolean))).sort().map(x => '<option value="' + esc(x) + '">').join('');
+  f.hidden = false; nfStatus(); f.elements.forn.focus();
+}
+function nfFechar(apagarFotos){ const f = $('#notaForm'); nfLimpaFotos(apagarFotos); f.reset(); f.hidden = true; }
+function nfInput(el){
+  if (el.name === 'i-nome') { const p = estPorNome(el.value), r = el.closest('.nf-item'); if (p && r) { r.querySelector('[name="i-un"]').value = p.un; if (EST_CATS.indexOf(p.cat) >= 0) r.querySelector('[name="i-cat"]').value = p.cat; } }
+  if (el.name === 'status') return nfStatus();
+  if (/^(nparc|venc1|total|i-valor)$/.test(el.name)) { if ($('#notaForm').elements.status.value === 'apagar') nfParcelas(); else nfTotal(); }
+}
+async function nfSalvar(f){
+  const err = t => { $('#nfErr').textContent = t; toast(t); };
+  const g = n => f.elements[n].value, forn = g('forn').trim(), data = g('data'), itens = nfItens(), tot = nfTotal(), pago = g('status') === 'pago', forma = g('forma');
+  if (nf.busy) return err('Espere a foto terminar de enviar.');
+  if (!forn) return err('Informe o fornecedor.');
+  if (!data) return err('Informe a data da compra.');
+  if (!(tot > 0)) return err('Informe o valor total da nota.');
+  if (itens.some(i => !(i.qtd > 0))) return err('Confira a quantidade de cada item.');
+  let parc;
+  if (pago) parc = [{venc:g('pagoem') || data, valor:tot}];
+  else {
+    const n = +g('nparc') || 1;
+    if (n < 2) { if (!g('venc1')) return err('Informe a data de vencimento.'); parc = [{venc:g('venc1'), valor:tot}]; }
+    else {
+      parc = $$('#nfParcelas .nf-parc').map(r => ({venc:r.querySelector('[name="p-venc"]').value, valor:num(r.querySelector('[name="p-valor"]').value)}));
+      if (parc.some(p => !p.venc || !(p.valor > 0))) return err('Confira a data e o valor de cada parcela.');
+      const s = parc.reduce((a, p) => a + cents(p.valor), 0);
+      if (s !== cents(tot)) return err('A soma das parcelas (' + money(s / 100) + ') não bate com o total da nota (' + money(tot) + ').');
+    }
+  }
+  $('#nfErr').textContent = '';
+  return once('nf-salvar', async () => {
+    const ref = db.collection('notas').doc(), n = parc.length, cat = g('cat');
+    const desc = forn + (g('num').trim() ? ' · nota ' + g('num').trim() : '');
+    const txs = parc.map((p, i) => ({ref:db.collection('tx').doc(), doc:{tipo:'despesa', desc:desc + (n > 1 ? ' (' + (i + 1) + '/' + n + ')' : ''), cat, valor:Math.round(p.valor * 100) / 100, data:p.venc, venc:p.venc, pago, forma, notaId:ref.id}}));
+    const est = [], novos = [];
+    for (const i of itens) {
+      const p = estPorNome(i.nome), custo = i.valor > 0 ? Math.round(i.valor / i.qtd * 100) / 100 : null;
+      if (p) {
+        const up = {qtd:Math.round((p.qtd + i.qtd) * 1000) / 1000};
+        if (custo != null) up.custo = custo;
+        if (i.val && (!(p.qtd > 0) || !p.val || i.val < p.val)) up.val = i.val;
+        est.push({id:p.id, up}); i.estoqueId = p.id;
+      } else {
+        const r = db.collection('estoque').doc(); i.estoqueId = r.id; i.novo = true;
+        novos.push(r.set({nome:i.nome, cat:i.cat, un:i.un, qtd:i.qtd, min:0, val:i.val || addDays(30), custo:custo || 0}));
+      }
+    }
+    const nota = {tipo:g('tipo'), forn, cnpj:g('cnpj').trim(), num:g('num').trim(), data, cat, total:Math.round(tot * 100) / 100, pago, forma,
+      itens:itens.map(i => ({nome:i.nome, qtd:i.qtd, un:i.un, valor:i.valor, estoqueId:i.estoqueId, novo:!!i.novo})),
+      parcelas:txs.map(t => ({venc:t.doc.venc, valor:t.doc.valor, txId:t.ref.id})), fotos:nf.fotos.map(p => p.id).filter(Boolean),
+      obs:g('obs').trim(), ts:Date.now(), quem:uid};
+    await Promise.all([ref.set(nota)].concat(txs.map(t => t.ref.set(t.doc)), est.map(e => db.doc('estoque/' + e.id).update(e.up)), novos));
+    nfFechar(false);
+    toast('Nota salva.' + (itens.length ? ' ' + itens.length + (itens.length === 1 ? ' item entrou' : ' itens entraram') + ' no estoque.' : '') + (pago ? '' : ' ' + n + (n === 1 ? ' conta foi' : ' contas foram') + ' para Contas a pagar.'));
+  });
+}
+async function nfApagar(id){
+  const n = D.notas.find(x => x.id === id); if (!n) return;
+  await once('nf-rm:' + id, async () => {
+    const ops = (n.parcelas || []).filter(p => D.tx.find(t => t.id === p.txId)).map(p => db.doc('tx/' + p.txId).delete());
+    (n.itens || []).forEach(i => { const p = D.estoque.find(x => x.id === i.estoqueId); if (p) ops.push(db.doc('estoque/' + p.id).update({qtd:Math.max(0, Math.round((p.qtd - i.qtd) * 1000) / 1000)})); });
+    ops.push(db.doc('notas/' + id).delete());
+    await Promise.all(ops);
+    if (n.fotos && n.fotos.length) window.__notasFotos.remove(n.fotos).catch(() => {});
+  }, 'Nota apagada. As contas dela saíram e as quantidades voltaram no estoque.');
+}
+async function nfVerFoto(fotos, i){
+  let box = $('#fotoView');
+  if (!box) { document.body.insertAdjacentHTML('beforeend', '<div id="fotoView" class="foto-view" role="dialog" aria-modal="true" aria-label="Foto da nota"><div class="foto-bar"><span id="fotoInfo"></span><button class="btn sm" type="button" data-act="foto-prev">‹</button><button class="btn sm" type="button" data-act="foto-next">›</button><button class="btn sm" type="button" data-act="foto-fechar">Fechar</button></div><div class="foto-img"><p id="fotoMsg"></p><img id="fotoImg" alt="Foto da nota"></div></div>'); box = $('#fotoView'); }
+  ui.fotoList = fotos; ui.fotoIdx = i; box.hidden = false;
+  $('#fotoInfo').textContent = 'Foto ' + (i + 1) + ' de ' + fotos.length; $('#fotoImg').removeAttribute('src'); $('#fotoMsg').textContent = 'Carregando…';
+  $$('#fotoView [data-act="foto-prev"], #fotoView [data-act="foto-next"]').forEach(b => { b.hidden = fotos.length < 2; });
+  try { const u = await window.__notasFotos.url(fotos[i]); if (ui.fotoIdx === i && ui.fotoList === fotos) { $('#fotoImg').src = u; $('#fotoMsg').textContent = ''; } }
+  catch (e) { $('#fotoMsg').textContent = 'Não foi possível abrir a foto. Confira a internet.'; }
+}
+function notaSit(n){
+  const txs = (n.parcelas || []).map(p => D.tx.find(t => t.id === p.txId)).filter(Boolean), abertas = txs.filter(t => !t.pago);
+  if (!abertas.length) return {k:'paga', pill:pill('ok', 'Paga')};
+  const prox = abertas.slice().sort((a, b) => a.data < b.data ? -1 : 1)[0], d = diff(prox.data);
+  return {k:'apagar', pill:d < 0 ? pill('crit', 'Atrasada') : pill('warn', 'A pagar · vence ' + fmtDY(prox.data).slice(0, 5)) + (txs.length > 1 ? pill('', (txs.length - abertas.length) + ' de ' + txs.length + ' parcelas pagas') : '')};
+}
+function renderNotas(){
+  const fil = ui.nfFil || 'mes', mes = addDays(0).slice(0, 7), mesAnt = addMonths(mes + '-01', -1).slice(0, 7);
+  $('#nfChips').innerHTML = [['mes', 'Este mês'], ['ant', 'Mês passado'], ['apagar', 'Com conta a pagar'], ['todas', 'Todas']].map(x => chip('nf-fil', x[0], x[1], fil === x[0])).join('');
+  const list = D.notas.filter(n => fil === 'mes' ? (n.data || '').slice(0, 7) === mes : fil === 'ant' ? (n.data || '').slice(0, 7) === mesAnt : fil === 'apagar' ? notaSit(n).k === 'apagar' : true)
+    .sort((a, b) => (b.data || '').localeCompare(a.data || '') || (b.ts || 0) - (a.ts || 0));
+  const tot = list.reduce((a, n) => a + (n.total || 0), 0);
+  $('#nfCount').textContent = list.length + (list.length === 1 ? ' nota' : ' notas') + (list.length ? ' · ' + money(tot) : '');
+  $('#nfList').innerHTML = list.length ? list.map(n => {
+    const s = notaSit(n), it = n.itens || [], fotos = n.fotos || [];
+    const itTxt = it.length ? it.slice(0, 4).map(i => esc(i.nome) + ' (' + NUM.format(i.qtd) + ' ' + esc(i.un) + ')').join(', ') + (it.length > 4 ? ' e mais ' + (it.length - 4) : '') : 'Sem itens no estoque';
+    return '<li class="row"><div><div class="row-title">' + esc(n.forn) + '</div><div class="row-meta">' + esc(NF_TIPO[n.tipo] || 'Nota') + (n.num ? ' nº ' + esc(n.num) : '') + ' · ' + fmtDY(n.data) + ' · ' + esc(n.forma || '') + ' · ' + esc(n.cat || '') + '</div><div class="row-meta">' + itTxt + '</div>' + (n.obs ? '<div class="row-meta">' + esc(n.obs) + '</div>' : '') + '<div class="pills">' + s.pill + '</div>' +
+      '<div class="nf-acts">' + (fotos.length ? '<button class="btn sm" data-act="nf-foto" data-id="' + esc(n.id) + '">Ver foto' + (fotos.length > 1 ? 's (' + fotos.length + ')' : '') + '</button>' : '<span class="hint">Sem foto</span>') +
+      '<button class="linkbtn" data-act="nf-rm" data-id="' + esc(n.id) + '">' + (ui.armed === 'nf:' + n.id ? 'Toque de novo para apagar a nota' : 'apagar nota') + '</button></div></div>' +
+      '<div class="side"><span class="amount">' + money(n.total) + '</span></div></li>';
+  }).join('') : '<li class="empty">Nenhuma nota nesse filtro.</li>';
+}
+function renderPagar(){
+  const fil = ui.cpFil || 'abertas', desp = D.tx.filter(t => t.tipo === 'despesa'), ab = desp.filter(t => !t.pago);
+  const soma = fn => ab.filter(t => fn(diff(t.data))).reduce((a, t) => a + (t.valor || 0), 0);
+  $('#cpStats').innerHTML = '<div class="stat crit"><b>' + money(soma(d => d < 0)) + '</b><span>Atrasadas</span></div><div class="stat warn"><b>' + money(soma(d => d === 0)) + '</b><span>Vencem hoje</span></div><div class="stat"><b>' + money(soma(d => d > 0 && d <= 7)) + '</b><span>Próximos 7 dias</span></div><div class="stat"><b>' + money(soma(d => d >= 0 && d <= 30)) + '</b><span>Próximos 30 dias</span></div>';
+  $('#cpChips').innerHTML = [['abertas', 'A pagar'], ['atrasadas', 'Atrasadas'], ['semana', 'Próximos 7 dias'], ['pagas', 'Pagas']].map(x => chip('cp-fil', x[0], x[1], fil === x[0])).join('');
+  const list = fil === 'pagas' ? desp.filter(t => t.pago && diff(t.data) >= -90).sort((a, b) => b.data.localeCompare(a.data))
+    : ab.filter(t => fil === 'atrasadas' ? diff(t.data) < 0 : fil === 'semana' ? diff(t.data) >= 0 && diff(t.data) <= 7 : true).sort((a, b) => a.data.localeCompare(b.data));
+  $('#cpList').innerHTML = list.length ? list.map(t => {
+    const d = diff(t.data), st = t.pago ? pill('ok', 'Paga em ' + fmtDY(t.data)) : d < 0 ? pill('crit', 'Atrasada há ' + -d + (d === -1 ? ' dia' : ' dias')) : d === 0 ? pill('warn', 'Vence hoje') : pill('', 'Vence em ' + d + (d === 1 ? ' dia' : ' dias'));
+    return '<li class="row"><div><div class="row-title">' + esc(t.desc) + '</div><div class="row-meta">' + (t.pago ? (t.venc ? 'venceu ' + fmtDY(t.venc) : '') : 'vence ' + fmtDY(t.data)) + (t.forma ? ' · ' + esc(t.forma) : '') + ' · ' + esc(t.cat || '') + '</div><div class="pills">' + st + '</div>' +
+      '<div class="nf-acts">' + (t.notaId && D.notas.find(n => n.id === t.notaId) ? '<a class="linkbtn" href="#notas">ver na nota de entrada</a>' : '') + (t.pago ? '<button class="linkbtn" data-act="cp-unpay" data-id="' + esc(t.id) + '">desfazer pagamento</button>' : (t.notaId ? '' : '<button class="linkbtn" data-act="cp-rm" data-id="' + esc(t.id) + '">' + (ui.armed === 'cp:' + t.id ? 'Toque de novo para apagar' : 'apagar conta') + '</button>')) + '</div></div>' +
+      '<div class="side"><span class="amount">' + money(t.valor) + '</span>' + (t.pago ? '' : '<button class="btn sm primary" data-act="cp-pay" data-id="' + esc(t.id) + '">Marcar como paga</button>') + '</div></li>';
+  }).join('') : '<li class="empty">' + (fil === 'pagas' ? 'Nenhuma conta paga nos últimos 90 dias.' : 'Nenhuma conta nesse filtro.') + '</li>';
+}
 function keep(fn){
   const a = document.activeElement; let id = null, val = null, s = null, e = null;
   if (a && a.id && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.closest('[data-dyn]')) { id = a.id; val = a.value; try { s = a.selectionStart; e = a.selectionEnd; } catch (x) {} }
   fn();
   if (id) { const n = document.getElementById(id); if (n) { if (n.type !== 'checkbox' && n.value !== val) n.value = val; n.focus(); try { if (s != null) n.setSelectionRange(s, e); } catch (x) {} } }
 }
-const VIEW_FN = {resumo:renderResumo, mais:renderMais, comandas:renderComandas, producao:renderProducao, cardapio:renderCardapio, relatorios:renderRelatorios, taxa:renderTaxa, cupons:renderCupons, estoque:renderEstoque, financeiro:renderFinanceiro, ifood:renderIfood, equipe:renderEquipe};
+const VIEW_FN = {resumo:renderResumo, mais:renderMais, comandas:renderComandas, producao:renderProducao, cardapio:renderCardapio, relatorios:renderRelatorios, taxa:renderTaxa, cupons:renderCupons, estoque:renderEstoque, financeiro:renderFinanceiro, notas:renderNotas, pagar:renderPagar, ifood:renderIfood, equipe:renderEquipe};
 function route(){ ui.view = location.hash.slice(1) || 'comandas'; schedule(); window.scrollTo(0, 0); }
 function render(){
   const g = gateState();
@@ -1432,6 +1693,7 @@ function toggleForm(id, open){
   if (id === 'stockForm') $('#f-val').value = addDays(30);
   if (id === 'baixaForm') $('#bx-prod').innerHTML = D.estoque.slice().sort((a, b) => a.nome.localeCompare(b.nome)).map(p => '<option value="' + esc(p.id) + '">' + esc(p.nome) + ' (' + NUM.format(p.qtd) + ' ' + esc(p.un) + ')</option>').join('') || '<option value="">Cadastre um item no estoque primeiro</option>';
   if (id === 'txForm') $('#t-data').value = addDays(0);
+  if (id === 'contaForm') $('#cp-venc').value = addDays(0);
   if (id === 'cupForm') $('#c-cod').value = genCode();
   const first = f.querySelector('input[type=text]'); if (first) first.focus();
 }
@@ -1498,6 +1760,22 @@ document.addEventListener('click', e => {
     case 'st-inc': case 'st-dec': { const p = prod(id); if (!p) return; const st = p.un === 'un' ? 1 : 0.5; return once('st:' + id, () => db.doc('estoque/' + id).update({qtd: Math.max(0, Math.round((p.qtd + (act === 'st-inc' ? st : -st)) * 1000) / 1000)})); }
     case 'st-rm': return arm('st:' + id, () => once('sr:' + id, () => db.doc('estoque/' + id).delete(), 'Item removido do estoque.'));
     case 'fin-filter': ui.fin = v; return schedule();
+    case 'nf-nova': return nfAbrir();
+    case 'nf-cancelar': return nfFechar(true);
+    case 'nf-camera': return $('#nfCamInput').click();
+    case 'nf-galeria': return $('#nfGalInput').click();
+    case 'nf-item-add': { $('#nfItens').insertAdjacentHTML('beforeend', nfItemRow()); const r = $$('#nfItens .nf-item').pop(); r.querySelector('input').focus(); return; }
+    case 'nf-item-rm': { b.closest('.nf-item').remove(); return nfInput({name:'i-valor'}); }
+    case 'nf-foto-rm': { const p = nf.fotos.splice(+v, 1)[0]; if (p) { if (p.url) URL.revokeObjectURL(p.url); if (p.id) window.__notasFotos.remove([p.id]).catch(() => {}); } return nfThumbs(); }
+    case 'nf-fil': ui.nfFil = v; return schedule();
+    case 'nf-foto': { const n = D.notas.find(x => x.id === id); return n && nfVerFoto(n.fotos || [], 0); }
+    case 'foto-prev': case 'foto-next': { const k = ui.fotoList.length; return nfVerFoto(ui.fotoList, (ui.fotoIdx + (act === 'foto-next' ? 1 : k - 1)) % k); }
+    case 'foto-fechar': $('#fotoView').hidden = true; ui.fotoList = null; return;
+    case 'nf-rm': return arm('nf:' + id, () => nfApagar(id));
+    case 'cp-fil': ui.cpFil = v; return schedule();
+    case 'cp-pay': { const t = D.tx.find(x => x.id === id); return t && once('cp:' + id, () => db.doc('tx/' + id).update({pago:true, venc:t.venc || t.data, data:addDays(0)}), 'Pagamento registrado.'); }
+    case 'cp-unpay': { const t = D.tx.find(x => x.id === id); return t && once('cpu:' + id, () => db.doc('tx/' + id).update({pago:false, data:t.venc || t.data}), 'Pagamento desfeito.'); }
+    case 'cp-rm': return arm('cp:' + id, () => once('cpr:' + id, () => db.doc('tx/' + id).delete(), 'Conta apagada.'));
     case 'tx-pay': { const t = D.tx.find(x => x.id === id); return t && once('tp:' + id, () => db.doc('tx/' + id).update({pago:true, data: t.data > addDays(0) ? addDays(0) : t.data}), t.tipo === 'receita' ? 'Recebimento registrado.' : 'Pagamento registrado.'); }
     case 'simulate': return simulateIfood();
     case 'acc-ok': { const a = D.acessos.find(x => x.id === id); return a && once('ao:' + id, async () => { await db.doc('garcons/' + id).set({nome:a.nome, papel:b.dataset.papel, ativo:true, ts:Date.now()}); await db.doc('pedidos_acesso/' + id).delete(); }, a.nome + ' foi liberado.'); }
@@ -1533,6 +1811,9 @@ document.addEventListener('input', e => {
   const el = e.target; if (!el.dataset || !el.dataset.cpf) return;
   const d = cpfDigits(el.value); el.value = cpfFmt(d); cliInfo(el.dataset.cpf);
 });
+['#nfCamInput', '#nfGalInput'].forEach(s => $(s).addEventListener('change', e => { const fs = Array.from(e.target.files || []); e.target.value = ''; if (fs.length) nfAddFotos(fs); }));
+$('#notaForm').addEventListener('input', e => nfInput(e.target));
+$('#notaForm').addEventListener('change', e => nfInput(e.target));
 $('#photoInput').addEventListener('change', e => { const file = e.target.files && e.target.files[0]; e.target.value = ''; if (file && ui.photoFor) onPhoto(file, ui.photoFor); });
 $('#q').addEventListener('input', e => { ui.q = e.target.value; renderEstoque(); });
 document.addEventListener('error', e => { const t = e.target; if (t && t.tagName === 'IMG' && t.dataset.cat && t.parentNode) t.parentNode.innerHTML = phSvg(t.dataset.cat); }, true);
@@ -1576,6 +1857,8 @@ document.addEventListener('submit', e => {
       });
     }
     case 'stockForm': { const nome = g('nome').trim(); if (!nome) return; return once('newstock', async () => { await newDoc('estoque', {nome, cat:g('cat'), un:g('un'), qtd:num(g('qtd')), min:num(g('min')), val:g('val') || addDays(30), custo:num(g('custo'))}); closeForm('stockForm'); toast(nome + ' entrou no estoque.'); }); }
+    case 'notaForm': return nfSalvar(f);
+    case 'contaForm': { const desc = g('desc').trim(), valor = num(g('valor')), venc = g('venc'); if (!desc || !(valor > 0) || !venc) { toast('Confira descrição, valor e vencimento.'); return; } return once('newconta', async () => { await newDoc('tx', {tipo:'despesa', desc, cat:g('cat'), valor:Math.round(valor * 100) / 100, data:venc, venc, pago:false, forma:g('forma')}); closeForm('contaForm'); toast('Conta salva em Contas a pagar.'); }); }
     case 'txForm': { const desc = g('desc').trim(); if (!desc) return; return once('newtx', async () => { await newDoc('tx', {tipo:g('tipo'), desc, cat:g('cat'), valor:num(g('valor')), data:g('data') || addDays(0), pago:f.elements.pago.checked}); closeForm('txForm'); toast('Lançamento salvo.'); }); }
     case 'dishForm': {
       const nome = g('nome').trim(); if (!nome) return;

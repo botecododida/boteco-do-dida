@@ -64,7 +64,19 @@ node testes/teste-ponte.js
   (login, liberação de acesso, tempo real, queda de internet, recusa do banco, sair).
 - Nenhum dos dois usa o Supabase de verdade. **O teste que vale é nos tablets e celulares do bar.**
 
+## Notas de entrada e contas a pagar (só o master)
+
+- **Notas de entrada** (Mais → Notas de entrada): lança cupom fiscal, nota fiscal ou recibo de compra, com foto(s). Os campos são digitados; a foto fica no arquivo privado `notas` do Supabase (só o master abre, por link que vale 1 hora).
+- Cada item da nota soma no estoque: se o nome já existe (sem ligar para acento ou maiúscula), soma a quantidade e atualiza o custo; se não existe, cria o item (validade padrão de 30 dias se não informada).
+- Pagamento: "Já foi paga" cria uma despesa paga no Financeiro; "Ainda vai ser paga" cria uma conta por parcela (até 12, vencimentos mês a mês, editáveis).
+- **Contas a pagar** (Mais → Contas a pagar): todas as despesas não pagas do Financeiro, com atrasadas, que vencem hoje, 7 e 30 dias. Dá para lançar conta avulsa (luz, aluguel), marcar como paga e desfazer.
+- Apagar uma nota apaga as contas dela, tira as quantidades do estoque e apaga as fotos.
+- Coleção `notas` (regra 3/3). Cada conta fica em `tx` com `notaId`, `venc` (vencimento original) e `forma`.
+
 ## Pendências conhecidas
+
+- Leitura automática da foto da nota (precisa de conta paga da API do Claude). Hoje os campos são digitados.
+- Não dá para editar uma nota depois de salva: apague e lance de novo.
 
 - A coleção `itens` cresce sem parar (o app carrega todos os itens já lançados). Com o tempo, vale
   limpar ou arquivar itens de comandas fechadas.

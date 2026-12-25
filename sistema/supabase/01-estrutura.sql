@@ -124,3 +124,18 @@ create policy fotos_mudar on storage.objects for update to authenticated
   using (bucket_id = 'fotos' and (select privado.nivel()) >= 2);
 create policy fotos_apagar on storage.objects for delete to authenticated
   using (bucket_id = 'fotos' and (select privado.nivel()) >= 2);
+
+-- Notas de entrada (migração notas_de_entrada, 25/12/2026): só o master lê e grava
+insert into public.regras (col, ler, escrever) values ('notas', 3, 3)
+on conflict (col) do update set ler = excluded.ler, escrever = excluded.escrever;
+
+-- Fotos das notas: arquivo privado (sem link público), só o master
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('notas', 'notas', false, 5242880, array['image/jpeg','image/png','image/webp'])
+on conflict (id) do nothing;
+create policy notas_ler on storage.objects for select to authenticated
+  using (bucket_id = 'notas' and (select privado.nivel()) >= 3);
+create policy notas_enviar on storage.objects for insert to authenticated
+  with check (bucket_id = 'notas' and (select privado.nivel()) >= 3);
+create policy notas_apagar on storage.objects for delete to authenticated
+  using (bucket_id = 'notas' and (select privado.nivel()) >= 3);

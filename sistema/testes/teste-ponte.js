@@ -15,7 +15,7 @@ const OUT = process.env.SAIDA || fs.mkdtempSync(path.join(os.tmpdir(), 'teste-po
 const MENU = JSON.parse(fs.readFileSync(path.resolve(ROOT, '..', 'sistema-boteco', 'menu_all.json'), 'utf8'));
 
 /* ---------- banco de mentira (mesmas regras do SQL) ---------- */
-const REGRAS = { menu: [1, 2], estoque: [1, 1], contagem: [1, 1], config: [1, 3], garcons: [1, 3], vendas: [1, 2], saldos: [1, 2], repasses: [1, 3], tx: [3, 3], ifood: [3, 3], comandas: [1, 1], itens: [1, 1], clientes: [1, 1], pedidos_acesso: [2, 2], cupons: [2, 2], baixas: [2, 2] };
+const REGRAS = { menu: [1, 2], estoque: [1, 1], contagem: [1, 1], config: [1, 3], garcons: [1, 3], vendas: [1, 2], saldos: [1, 2], repasses: [1, 3], tx: [3, 3], ifood: [3, 3], comandas: [1, 1], itens: [1, 1], clientes: [1, 1], pedidos_acesso: [2, 2], cupons: [2, 2], baixas: [2, 2], notas: [3, 3] };
 const users = {}; const donos = new Set(); const docs = new Map(); const pages = new Map();
 const K = (c, i) => c + '/' + i;
 MENU.forEach(([id, d]) => docs.set(K('menu', id), { col: 'menu', id, data: d, v: 1 }));
@@ -120,7 +120,10 @@ window.supabase = { createClient: function (url, key, opts) {
     from: function () { return query(); },
     rpc: function (name, args) { return thenable(function () { return be('rpc', {name: name, args: args}); }); },
     channel: function () { var ch = {on: function (t, f, cb) { window.__rth = cb; return ch; }, subscribe: function (st) { window.__rtst = st; be('sub', {}).then(function (r) { st(r.ok ? 'SUBSCRIBED' : 'CHANNEL_ERROR'); }); return ch; }}; return ch; },
-    storage: {from: function () { return {upload: async function () { return {error: null}; }, remove: async function () { return {error: null}; }}; }}
+    storage: {from: function (b) { return {
+      upload: async function (id, blob) { window.__up = (window.__up || []).concat([{b: b, id: id, size: blob.size}]); return {data: {path: id}, error: null}; },
+      createSignedUrl: async function (id) { return {data: {signedUrl: '/icon-192.png?f=' + encodeURIComponent(id)}, error: null}; },
+      remove: async function (ids) { window.__rm = (window.__rm || []).concat(ids); return {error: null}; }}; }}
   };
 }};
 window.__rt = function (ev) { if (window.__rth) window.__rth(ev); };
@@ -247,6 +250,75 @@ const server = http.createServer((req, res) => {
     ok(docs.get(K('menu', 'm-agua')).data.preco === 5 && await b.evaluate(async () => (await (await window.claude.use('db')).doc('menu/m-agua').get()).data().preco) === 5, 'preço continua o mesmo no banco e na tela');
     const tx = await b.evaluate(async () => { const db = await window.claude.use('db'); try { await db.doc('tx/x1').set({ valor: 1 }); return 'aceitou'; } catch (e) { return e.code; } });
     ok(tx === 'permission-denied' && !docs.has(K('tx', 'x1')), 'garçom não grava no financeiro');
+
+    // ---- notas de entrada e contas a pagar (só master)
+    ok(!(await b.locator('#tabs').innerText()).includes('Notas'), 'garçom não vê Notas de entrada');
+    const nl = await b.evaluate(async () => { const db = await window.claude.use('db'); try { await db.doc('notas/zz').set({ forn: 'x' }); return 'aceitou'; } catch (e) { return e.code; } });
+    ok(nl === 'permission-denied' && !docs.has(K('notas', 'zz')), 'garçom não grava notas');
+    await a.evaluate(async () => { const db = await window.claude.use('db'); await db.doc('estoque/limao').set({ nome: 'Limão', cat: 'Hortifruti', un: 'kg', qtd: 2, min: 1, val: '2099-01-01', custo: 4 }); });
+    await a.evaluate(() => { location.hash = 'mais'; });
+    ok(await waitFor(async () => /Notas de entrada/.test(await a.locator('#moreGrid').innerText()) && /Contas a pagar/.test(await a.locator('#moreGrid').innerText()), 4000), 'master vê Notas de entrada e Contas a pagar em Mais');
+    await a.evaluate(() => { location.hash = 'notas'; });
+    await a.click('[data-act="nf-nova"]');
+    await a.setInputFiles('#nfGalInput', path.join(ROOT, 'icon-512.png'));
+    ok(await waitFor(async () => (await a.locator('#nfThumbs .nf-x').count()) === 1, 6000), 'foto da nota enviada e aparece no formulário');
+    await a.click('#notaForm button[type=submit]');
+    ok((await a.locator('#nfErr').innerText()).includes('fornecedor'), 'salvar sem fornecedor mostra aviso');
+    await a.fill('#nf-forn', 'Atacadão'); await a.fill('#nf-num', '12345');
+    const it = a.locator('#nfItens .nf-item');
+    await it.nth(0).locator('[name="i-nome"]').fill('Cerveja lata'); await it.nth(0).locator('[name="i-qtd"]').fill('24'); await it.nth(0).locator('[name="i-valor"]').fill('72'); await it.nth(0).locator('[name="i-cat"]').selectOption('Bebidas');
+    await a.click('[data-act="nf-item-add"]');
+    await it.nth(1).locator('[name="i-nome"]').fill('limao'); await it.nth(1).locator('[name="i-qtd"]').fill('3'); await it.nth(1).locator('[name="i-valor"]').fill('9');
+    ok(await it.nth(1).locator('[name="i-un"]').inputValue() === 'kg', 'item que já existe no estoque puxa a unidade (kg)');
+    ok((await a.locator('#nfSoma').innerText()).includes('81'), 'mostra a soma dos itens');
+    const v1 = await a.evaluate(() => { const d = new Date(); d.setDate(d.getDate() + 10); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); });
+    await a.selectOption('#nf-forma', 'Boleto'); await a.selectOption('#nf-nparc', '3'); await a.fill('#nf-venc1', v1);
+    ok(await a.locator('#nfParcelas .nf-parc').count() === 3, 'três parcelas geradas');
+    const pv = await a.locator('#nfParcelas [name="p-valor"]').evaluateAll(xs => xs.map(x => x.value));
+    ok(pv.join('|') === '27.00|27.00|27.00', 'parcelas dividem o total: ' + pv.join(', '));
+    await a.screenshot({ path: OUT + '/p3-nota-form.png', fullPage: true });
+    await a.click('#notaForm button[type=submit]');
+    ok(await waitFor(() => [...docs.values()].some(r => r.col === 'notas'), 6000), 'nota gravada no banco');
+    const nota = [...docs.values()].find(r => r.col === 'notas');
+    ok(nota.data.fotos.length === 1 && nota.data.total === 81 && nota.data.itens.length === 2, 'nota guarda foto, total e itens');
+    const ntx = () => [...docs.values()].filter(r => r.col === 'tx' && r.data.notaId === nota.id);
+    ok(await waitFor(() => ntx().length === 3, 4000) && ntx().every(t => !t.data.pago && t.data.forma === 'Boleto') && ntx().reduce((s, t) => s + t.data.valor, 0) === 81, 'três contas a pagar criadas (R$ 81 no total)');
+    const est = n => [...docs.values()].find(r => r.col === 'estoque' && r.data.nome === n);
+    ok(await waitFor(() => est('Limão') && est('Limão').data.qtd === 5 && est('Limão').data.custo === 3, 4000), 'Limão já existia: estoque foi de 2 para 5 kg e custo atualizado');
+    ok(est('Cerveja lata') && est('Cerveja lata').data.qtd === 24 && est('Cerveja lata').data.cat === 'Bebidas' && est('Cerveja lata').data.custo === 3, 'Cerveja lata entrou no estoque como item novo');
+    ok(await waitFor(async () => (await a.locator('#nfList').innerText()).includes('Atacadão'), 4000), 'nota aparece na lista');
+    await a.click('[data-act="nf-foto"]');
+    ok(await waitFor(async () => /icon-192/.test(await a.locator('#fotoImg').getAttribute('src') || ''), 4000), 'Ver foto abre a foto da nota');
+    await a.click('[data-act="foto-fechar"]');
+    // nota já paga
+    await a.click('[data-act="nf-nova"]');
+    await a.fill('#nf-forn', 'Padaria'); await a.locator('#nfItens [name="i-nome"]').fill('Pão'); await a.locator('#nfItens [name="i-qtd"]').fill('10'); await a.fill('#nf-total', '15');
+    await a.check('#nf-st-pago'); await a.selectOption('#nf-forma', 'Pix');
+    ok(await a.locator('#nf-nparc').isHidden(), 'nota paga não pede parcelas');
+    await a.click('#notaForm button[type=submit]');
+    ok(await waitFor(() => [...docs.values()].some(r => r.col === 'tx' && /Padaria/.test(r.data.desc) && r.data.pago && r.data.forma === 'Pix' && r.data.valor === 15), 4000), 'nota paga vira despesa já paga (Pix)');
+    // contas a pagar
+    await a.evaluate(() => { location.hash = 'pagar'; });
+    ok(await waitFor(async () => (await a.locator('#cpList .row').count()) === 3, 4000), 'Contas a pagar mostra as 3 parcelas');
+    await a.click('[data-act="toggle-form"][data-form="contaForm"]');
+    await a.fill('#cp-desc', 'Conta de luz'); await a.fill('#cp-valor', '350'); await a.selectOption('#cp-forma', 'Débito automático');
+    await a.click('#contaForm button[type=submit]');
+    ok(await waitFor(async () => (await a.locator('#cpList .row').count()) === 4 && (await a.locator('#cpStats').innerText()).includes('350'), 4000), 'conta avulsa entra e aparece em "Vencem hoje"');
+    await a.screenshot({ path: OUT + '/p4-contas.png', fullPage: true });
+    await a.locator('#cpList [data-act="cp-pay"]').first().click();
+    ok(await waitFor(() => [...docs.values()].some(r => r.col === 'tx' && r.data.desc === 'Conta de luz' && r.data.pago), 4000), 'Marcar como paga grava o pagamento');
+    await a.click('[data-act="cp-fil"][data-v="pagas"]');
+    await a.locator('#cpList li', { hasText: 'Conta de luz' }).locator('[data-act="cp-unpay"]').click();
+    ok(await waitFor(() => [...docs.values()].some(r => r.col === 'tx' && r.data.desc === 'Conta de luz' && !r.data.pago), 4000), 'desfazer pagamento volta para a pagar');
+    // apagar nota
+    await a.evaluate(() => { location.hash = 'notas'; });
+    await a.click('[data-act="nf-fil"][data-v="todas"]');
+    const rm = a.locator('#nfList li', { hasText: 'Atacadão' }).locator('[data-act="nf-rm"]');
+    await rm.click(); ok(await waitFor(async () => (await rm.innerText()).includes('Toque de novo'), 2000), 'apagar nota pede confirmação');
+    await rm.click();
+    ok(await waitFor(() => !docs.has(K('notas', nota.id)) && ntx().length === 0, 4000), 'nota e suas contas apagadas');
+    ok(est('Limão').data.qtd === 2 && est('Cerveja lata').data.qtd === 0, 'quantidades voltaram no estoque');
+    ok(await a.evaluate(() => (window.__rm || []).length === 1), 'foto da nota apagada do arquivo');
 
     // ---- sair
     await b.click('#who [data-act="sair"]');

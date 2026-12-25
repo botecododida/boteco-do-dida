@@ -277,6 +277,22 @@
   };
   window.__fotoUrl = function (id) { return CFG.url + '/storage/v1/object/public/fotos/' + encodeURIComponent(id); };
 
+  /* fotos das notas de entrada: arquivo privado, só o master; o link para ver vale 1 hora */
+  window.__notasFotos = {
+    upload: async function (blob) {
+      var id = new Date().toISOString().slice(0, 7) + '/' + Date.now().toString(36) + '-' + randId().slice(0, 8) + '.jpg';
+      var r = await sb.storage.from('notas').upload(id, blob, {contentType: 'image/jpeg', upsert: false});
+      if (r.error) throw r.error;
+      return id;
+    },
+    url: async function (id) {
+      var r = await sb.storage.from('notas').createSignedUrl(id, 3600);
+      if (r.error) throw r.error;
+      return r.data.signedUrl;
+    },
+    remove: async function (ids) { if (!ids || !ids.length) return; var r = await sb.storage.from('notas').remove(ids); if (r.error) throw r.error; }
+  };
+
   var downloads = {
     save: async function (o) {
       var blob = new Blob([o.data], {type: /\.html?$/i.test(o.filename) ? 'text/html' : 'application/octet-stream'});
