@@ -231,6 +231,8 @@ label{display:flex;flex-direction:column;gap:4px;font-size:.82rem;font-weight:60
 .nf-item .nf-i-nome{grid-column:1/-1}
 .nf-parc{display:grid;grid-template-columns:auto 1fr 1fr;gap:10px;align-items:end;margin-top:6px}
 .nf-parc span{font-weight:700;padding-bottom:12px}
+.nf-lendo{margin:0;font-weight:700}
+.nf-lendo:empty{display:none}
 .nf-err{color:var(--crit);font-weight:700;margin:0}
 .nf-err:empty{display:none}
 .foto-view{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.92);display:flex;flex-direction:column}
@@ -484,14 +486,15 @@ label{display:flex;flex-direction:column;gap:4px;font-size:.82rem;font-weight:60
     <section id="v-notas" class="view" hidden>
       <div class="toolbar">
         <div><h2 class="date">Notas de entrada</h2><p class="hint">Lance toda nota e cupom fiscal de compra. Os itens entram no estoque e o pagamento vai para as contas a pagar.</p></div>
-        <button class="btn primary" type="button" data-act="nf-nova">+ Lançar nota</button>
+        <div class="nf-btns"><button class="btn primary" type="button" data-act="nf-foto-nova">📷 Lançar pela foto</button><button class="btn" type="button" data-act="nf-nova">+ Lançar manualmente</button></div>
       </div>
       <form id="notaForm" class="form" hidden novalidate>
         <div class="wide nf-fotos">
           <b>Foto da nota</b>
           <div class="nf-thumbs" id="nfThumbs"></div>
-          <div class="nf-btns"><button class="btn" type="button" data-act="nf-camera">📷 Tirar foto da nota</button><button class="btn" type="button" data-act="nf-galeria">Escolher da galeria</button></div>
-          <p class="hint">A foto fica guardada junto com a nota, só para o master.</p>
+          <div class="nf-btns"><button class="btn" type="button" data-act="nf-camera">📷 Tirar foto da nota</button><button class="btn" type="button" data-act="nf-galeria">Escolher da galeria</button><button class="btn primary" type="button" data-act="nf-ler" id="nfLerBtn" hidden>Ler a foto e preencher</button></div>
+          <p class="nf-lendo" id="nfLendo" role="status" aria-live="polite"></p>
+          <p class="hint">Cupom comprido: tire duas ou mais fotos, de cima para baixo. A foto fica guardada junto com a nota, só para o master.</p>
         </div>
         <label for="nf-tipo">Tipo<select id="nf-tipo" name="tipo"><option value="cupom">Cupom fiscal</option><option value="nfe">Nota fiscal</option><option value="recibo">Recibo/outro</option></select></label>
         <label class="wide" for="nf-forn">Fornecedor<input id="nf-forn" name="forn" type="text" maxlength="80" list="nfFornList" autocomplete="off" placeholder="Ex.: Atacadão"></label>
@@ -1468,7 +1471,7 @@ function renderResumo(){
 /* ===== NOTAS DE ENTRADA e CONTAS A PAGAR (só o master) ===== */
 const EST_CATS = ['Bebidas','Carnes','Hortifruti','Laticínios','Mercearia','Outros'];
 const NF_TIPO = {cupom:'Cupom fiscal', nfe:'Nota fiscal', recibo:'Recibo'};
-const nf = {fotos:[], busy:0};
+const nf = {fotos:[], busy:0, auto:false, lendo:false, lida:false};
 const normNome = s => String(s || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
 const estPorNome = nome => { const k = normNome(nome); return k ? D.estoque.find(p => normNome(p.nome) === k) : null; };
 function addMonths(s, k){ const a = s.split('-').map(Number), d = new Date(a[0], a[1] - 1 + k, 1), last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(); d.setDate(Math.min(a[2], last)); return iso(d); }
@@ -1501,6 +1504,7 @@ function nfParcelas(){
   box.innerHTML = h;
 }
 function nfThumbs(){
+  nfLerUi();
   $('#nfThumbs').innerHTML = nf.fotos.map((p, i) => '<div class="nf-thumb">' + (p.url ? '<img src="' + p.url + '" alt="Foto ' + (i + 1) + ' da nota">' : '') + (p.id ? '<button class="nf-x" type="button" data-act="nf-foto-rm" data-v="' + i + '" aria-label="Tirar a foto ' + (i + 1) + '">×</button>' : '<span class="nf-up">Enviando…</span>') + '</div>').join('');
 }
 async function nfAddFotos(files){
@@ -1510,22 +1514,83 @@ async function nfAddFotos(files){
     catch (e) { console.error(e); nf.fotos = nf.fotos.filter(x => x !== p); URL.revokeObjectURL(p.url); toast('Não foi possível enviar a foto. Confira a internet e tente de novo.'); }
     finally { nf.busy--; nfThumbs(); }
   }
+  if (nf.auto && !nf.busy && nf.fotos.some(p => p.id)) { nf.auto = false; nfLer(); }
+}
+const LER_ERRO = {
+  sem_chave:'A leitura automática ainda não foi ligada (falta guardar a chave da API do Claude no Supabase). Preencha à mão por enquanto.',
+  chave_invalida:'A chave da API do Claude guardada no Supabase não funciona. Confira a chave. Preencha à mão por enquanto.',
+  conta:'A conta da API do Claude recusou (confira se tem crédito). Preencha à mão por enquanto.',
+  ocupado:'O serviço de leitura está ocupado. Tente de novo em 1 minuto ou preencha à mão.',
+  ilegivel:'Não deu para ler a nota nessa foto. Tire outra foto mais de perto, com boa luz, ou preencha à mão.',
+  nao_leu:'Não foi possível ler a nota. Tente outra foto ou preencha à mão.',
+  foto:'Não foi possível abrir a foto. Tire de novo.',
+  sem_permissao:'Só o master pode usar a leitura automática.'
+};
+function nfLerUi(){
+  const tem = nf.fotos.some(p => p.id), b = $('#nfLerBtn');
+  b.hidden = !tem; b.disabled = nf.lendo || !!nf.busy; b.textContent = nf.lida ? 'Ler a foto de novo' : 'Ler a foto e preencher';
+}
+async function nfLer(){
+  const ids = nf.fotos.map(p => p.id).filter(Boolean);
+  if (!ids.length || nf.lendo) return;
+  if (!navigator.onLine) { $('#nfLendo').textContent = 'Sem internet: a leitura automática precisa de internet. Preencha à mão.'; return; }
+  nf.lendo = true; nfLerUi(); $('#nfLendo').textContent = '⏳ Lendo a nota… pode levar até 1 minuto. Não feche o app.';
+  try {
+    const r = await window.__notasFotos.ler(ids, D.estoque.map(p => p.nome));
+    if (!r || !r.ok) { $('#nfLendo').textContent = LER_ERRO[r && r.erro] || LER_ERRO.nao_leu; return; }
+    if ($('#notaForm').hidden) return;
+    nfPreencher(r.dados); nf.lida = true;
+    $('#nfLendo').textContent = '✅ Nota lida. Confira cada campo, principalmente valores, pagamento e vencimentos, antes de salvar.';
+  } catch (e) { console.error(e); $('#nfLendo').textContent = LER_ERRO[e && e.code] || 'Não foi possível ler agora (confira a internet). Tente de novo ou preencha à mão.'; }
+  finally { nf.lendo = false; nfLerUi(); }
+}
+function nfPreencher(d){
+  const f = $('#notaForm'), E = f.elements, isoOk = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s), setv = (n, v) => { if (v != null && v !== '') E[n].value = v; };
+  if (NF_TIPO[d.tipo]) E.tipo.value = d.tipo;
+  setv('forn', d.fornecedor); setv('cnpj', d.cnpj); setv('num', d.numero);
+  if (isoOk(d.data)) E.data.value = d.data;
+  setv('obs', d.observacao);
+  const itens = (d.itens || []).filter(i => i && i.nome);
+  if (itens.length) {
+    $('#nfItens').innerHTML = itens.map(() => nfItemRow()).join('');
+    $$('#nfItens .nf-item').forEach((r, k) => {
+      const i = itens[k], q = n => r.querySelector('[name="' + n + '"]'), p = estPorNome(i.nome);
+      q('i-nome').value = p ? p.nome : i.nome;
+      if (i.quantidade > 0) q('i-qtd').value = i.quantidade;
+      q('i-un').value = p ? p.un : (['un', 'kg', 'L'].indexOf(i.unidade) >= 0 ? i.unidade : 'un');
+      if (i.valor_total > 0) q('i-valor').value = (Math.round(i.valor_total * 100) / 100).toFixed(2);
+      const c = p && EST_CATS.indexOf(p.cat) >= 0 ? p.cat : i.categoria; if (EST_CATS.indexOf(c) >= 0) q('i-cat').value = c;
+    });
+  }
+  if (d.total > 0) E.total.value = (Math.round(d.total * 100) / 100).toFixed(2);
+  if (d.forma_pagamento && Array.from(E.forma.options).some(o => o.value === d.forma_pagamento)) E.forma.value = d.forma_pagamento;
+  const pago = d.situacao_pagamento === 'pago';
+  (pago ? $('#nf-st-pago') : $('#nf-st-apagar')).checked = true;
+  if (pago && isoOk(d.data_pagamento)) E.pagoem.value = d.data_pagamento; else if (pago && isoOk(d.data)) E.pagoem.value = d.data;
+  nfStatus();
+  const parc = (d.parcelas || []).filter(p => p && isoOk(p.vencimento));
+  if (!pago && parc.length) {
+    E.nparc.value = String(Math.min(12, parc.length)); E.venc1.value = parc[0].vencimento; nfParcelas();
+    $$('#nfParcelas .nf-parc').forEach((r, k) => { const p = parc[k]; if (!p) return; r.querySelector('[name="p-venc"]').value = p.vencimento; if (p.valor > 0) r.querySelector('[name="p-valor"]').value = (Math.round(p.valor * 100) / 100).toFixed(2); });
+  }
+  nfTotal();
+  if (d.situacao_pagamento === 'nao_sei') $('#nfErr').textContent = 'A nota não diz se já foi paga. Escolha "Já foi paga" ou "Ainda vai ser paga".';
 }
 function nfLimpaFotos(apagar){
   const ids = nf.fotos.map(p => p.id).filter(Boolean);
   nf.fotos.forEach(p => { if (p.url) URL.revokeObjectURL(p.url); }); nf.fotos = [];
   if (apagar && ids.length) window.__notasFotos.remove(ids).catch(() => {});
 }
-function nfAbrir(){
-  const f = $('#notaForm'); f.reset(); nfLimpaFotos(true);
+function nfAbrir(auto){
+  const f = $('#notaForm'); f.reset(); nfLimpaFotos(true); nf.auto = !!auto; nf.lida = false; $('#nfLendo').textContent = ''; nfLerUi();
   $('#nfItens').innerHTML = nfItemRow(); $('#nfErr').textContent = ''; $('#nfThumbs').innerHTML = ''; $('#nfParcelas').innerHTML = ''; $('#nfSoma').textContent = '';
   f.elements.data.value = addDays(0); f.elements.pagoem.value = addDays(0);
   $('#nfEstList') || f.insertAdjacentHTML('beforeend', '<datalist id="nfEstList"></datalist>');
   $('#nfEstList').innerHTML = D.estoque.map(p => '<option value="' + esc(p.nome) + '">').join('');
   $('#nfFornList').innerHTML = Array.from(new Set(D.notas.map(n => n.forn).filter(Boolean))).sort().map(x => '<option value="' + esc(x) + '">').join('');
-  f.hidden = false; nfStatus(); f.elements.forn.focus();
+  f.hidden = false; nfStatus(); if (!auto) f.elements.forn.focus();
 }
-function nfFechar(apagarFotos){ const f = $('#notaForm'); nfLimpaFotos(apagarFotos); f.reset(); f.hidden = true; }
+function nfFechar(apagarFotos){ const f = $('#notaForm'); nf.auto = false; nfLimpaFotos(apagarFotos); f.reset(); f.hidden = true; }
 function nfInput(el){
   if (el.name === 'i-nome') { const p = estPorNome(el.value), r = el.closest('.nf-item'); if (p && r) { r.querySelector('[name="i-un"]').value = p.un; if (EST_CATS.indexOf(p.cat) >= 0) r.querySelector('[name="i-cat"]').value = p.cat; } }
   if (el.name === 'status') return nfStatus();
@@ -1535,6 +1600,7 @@ async function nfSalvar(f){
   const err = t => { $('#nfErr').textContent = t; toast(t); };
   const g = n => f.elements[n].value, forn = g('forn').trim(), data = g('data'), itens = nfItens(), tot = nfTotal(), pago = g('status') === 'pago', forma = g('forma');
   if (nf.busy) return err('Espere a foto terminar de enviar.');
+  if (nf.lendo) return err('Espere a leitura da nota terminar.');
   if (!forn) return err('Informe o fornecedor.');
   if (!data) return err('Informe a data da compra.');
   if (!(tot > 0)) return err('Informe o valor total da nota.');
@@ -1572,7 +1638,7 @@ async function nfSalvar(f){
     const nota = {tipo:g('tipo'), forn, cnpj:g('cnpj').trim(), num:g('num').trim(), data, cat, total:Math.round(tot * 100) / 100, pago, forma,
       itens:itens.map(i => ({nome:i.nome, qtd:i.qtd, un:i.un, valor:i.valor, estoqueId:i.estoqueId, novo:!!i.novo})),
       parcelas:txs.map(t => ({venc:t.doc.venc, valor:t.doc.valor, txId:t.ref.id})), fotos:nf.fotos.map(p => p.id).filter(Boolean),
-      obs:g('obs').trim(), ts:Date.now(), quem:uid};
+      obs:g('obs').trim(), lidaPorFoto:nf.lida, ts:Date.now(), quem:uid};
     await Promise.all([ref.set(nota)].concat(txs.map(t => t.ref.set(t.doc)), est.map(e => db.doc('estoque/' + e.id).update(e.up)), novos));
     nfFechar(false);
     toast('Nota salva.' + (itens.length ? ' ' + itens.length + (itens.length === 1 ? ' item entrou' : ' itens entraram') + ' no estoque.' : '') + (pago ? '' : ' ' + n + (n === 1 ? ' conta foi' : ' contas foram') + ' para Contas a pagar.'));
@@ -1760,7 +1826,9 @@ document.addEventListener('click', e => {
     case 'st-inc': case 'st-dec': { const p = prod(id); if (!p) return; const st = p.un === 'un' ? 1 : 0.5; return once('st:' + id, () => db.doc('estoque/' + id).update({qtd: Math.max(0, Math.round((p.qtd + (act === 'st-inc' ? st : -st)) * 1000) / 1000)})); }
     case 'st-rm': return arm('st:' + id, () => once('sr:' + id, () => db.doc('estoque/' + id).delete(), 'Item removido do estoque.'));
     case 'fin-filter': ui.fin = v; return schedule();
-    case 'nf-nova': return nfAbrir();
+    case 'nf-nova': return nfAbrir(false);
+    case 'nf-foto-nova': nfAbrir(true); return $('#nfCamInput').click();
+    case 'nf-ler': return nfLer();
     case 'nf-cancelar': return nfFechar(true);
     case 'nf-camera': return $('#nfCamInput').click();
     case 'nf-galeria': return $('#nfGalInput').click();

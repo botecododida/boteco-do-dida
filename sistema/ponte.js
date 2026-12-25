@@ -290,7 +290,13 @@
       if (r.error) throw r.error;
       return r.data.signedUrl;
     },
-    remove: async function (ids) { if (!ids || !ids.length) return; var r = await sb.storage.from('notas').remove(ids); if (r.error) throw r.error; }
+    remove: async function (ids) { if (!ids || !ids.length) return; var r = await sb.storage.from('notas').remove(ids); if (r.error) throw r.error; },
+    /* leitura automática da foto (função ler-nota no Supabase, com o Claude) */
+    ler: async function (ids, nomes) {
+      var r = await sb.functions.invoke('ler-nota', {body: {fotos: ids, estoque: nomes || []}});
+      if (r.error) { var e = new Error('ler-nota'); e.code = (r.error.context && r.error.context.status === 403) ? 'sem_permissao' : 'servico'; throw e; }
+      return r.data;
+    }
   };
 
   var downloads = {

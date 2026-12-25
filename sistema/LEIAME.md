@@ -66,7 +66,8 @@ node testes/teste-ponte.js
 
 ## Notas de entrada e contas a pagar (só o master)
 
-- **Notas de entrada** (Mais → Notas de entrada): lança cupom fiscal, nota fiscal ou recibo de compra, com foto(s). Os campos são digitados; a foto fica no arquivo privado `notas` do Supabase (só o master abre, por link que vale 1 hora).
+- **Notas de entrada** (Mais → Notas de entrada): lança cupom fiscal, nota fiscal ou recibo de compra de dois jeitos: **📷 Lançar pela foto** (a foto é lida e preenche o formulário, inclusive forma de pagamento, se já foi paga e vencimentos) ou **+ Lançar manualmente**. Sempre dá para conferir e corrigir antes de salvar. A foto fica no arquivo privado `notas` do Supabase (só o master abre, por link que vale 1 hora).
+- A leitura é feita pela função `ler-nota` do Supabase (`supabase/functions/ler-nota/index.ts`), que manda a foto para a API do Claude (modelo `claude-opus-5-6`). Só o master pode chamar. Precisa do segredo `ANTHROPIC_API_KEY` em Supabase → Edge Functions → Secrets; sem ele o app avisa e deixa preencher à mão. Custo aproximado: alguns centavos de dólar por nota, cobrados na conta da API do Claude.
 - Cada item da nota soma no estoque: se o nome já existe (sem ligar para acento ou maiúscula), soma a quantidade e atualiza o custo; se não existe, cria o item (validade padrão de 30 dias se não informada).
 - Pagamento: "Já foi paga" cria uma despesa paga no Financeiro; "Ainda vai ser paga" cria uma conta por parcela (até 12, vencimentos mês a mês, editáveis).
 - **Contas a pagar** (Mais → Contas a pagar): todas as despesas não pagas do Financeiro, com atrasadas, que vencem hoje, 7 e 30 dias. Dá para lançar conta avulsa (luz, aluguel), marcar como paga e desfazer.
@@ -75,7 +76,7 @@ node testes/teste-ponte.js
 
 ## Pendências conhecidas
 
-- Leitura automática da foto da nota (precisa de conta paga da API do Claude). Hoje os campos são digitados.
+- Leitura automática da foto: só funciona depois de guardar a chave `ANTHROPIC_API_KEY` no Supabase. Não foi testada com notas reais.
 - Não dá para editar uma nota depois de salva: apague e lance de novo.
 
 - A coleção `itens` cresce sem parar (o app carrega todos os itens já lançados). Com o tempo, vale

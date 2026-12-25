@@ -120,6 +120,7 @@ window.supabase = { createClient: function (url, key, opts) {
     from: function () { return query(); },
     rpc: function (name, args) { return thenable(function () { return be('rpc', {name: name, args: args}); }); },
     channel: function () { var ch = {on: function (t, f, cb) { window.__rth = cb; return ch; }, subscribe: function (st) { window.__rtst = st; be('sub', {}).then(function (r) { st(r.ok ? 'SUBSCRIBED' : 'CHANNEL_ERROR'); }); return ch; }}; return ch; },
+    functions: {invoke: async function (name, o) { window.__lerPedido = {name: name, body: o.body}; await new Promise(function (r) { setTimeout(r, 300); }); return {data: window.__lerResp || {ok: false, erro: 'sem_chave'}, error: null}; }},
     storage: {from: function (b) { return {
       upload: async function (id, blob) { window.__up = (window.__up || []).concat([{b: b, id: id, size: blob.size}]); return {data: {path: id}, error: null}; },
       createSignedUrl: async function (id) { return {data: {signedUrl: '/icon-192.png?f=' + encodeURIComponent(id)}, error: null}; },
@@ -319,6 +320,38 @@ const server = http.createServer((req, res) => {
     ok(await waitFor(() => !docs.has(K('notas', nota.id)) && ntx().length === 0, 4000), 'nota e suas contas apagadas');
     ok(est('Limão').data.qtd === 2 && est('Cerveja lata').data.qtd === 0, 'quantidades voltaram no estoque');
     ok(await a.evaluate(() => (window.__rm || []).length === 1), 'foto da nota apagada do arquivo');
+
+    // ---- lançar pela foto (leitura automática simulada)
+    await a.evaluate(() => { window.__lerResp = { ok: false, erro: 'sem_chave' }; });
+    let fc = a.waitForEvent('filechooser');
+    await a.click('[data-act="nf-foto-nova"]');
+    await (await fc).setFiles(path.join(ROOT, 'icon-512.png'));
+    ok(await waitFor(async () => /ainda não foi ligada/.test(await a.locator('#nfLendo').innerText()), 6000), 'Lançar pela foto: sem a chave, avisa e deixa preencher à mão');
+    ok(await a.evaluate(() => window.__lerPedido && window.__lerPedido.name === 'ler-nota' && window.__lerPedido.body.fotos.length === 1 && window.__lerPedido.body.estoque.includes('Limão')), 'a leitura recebe a foto e os nomes do estoque');
+    await a.evaluate(() => { window.__lerResp = { ok: true, dados: { legivel: true, tipo: 'nfe', fornecedor: 'Distribuidora Sol', cnpj: '12.345.678/0001-90', numero: '889', data: '2026-12-20', total: 150, situacao_pagamento: 'a_pagar', forma_pagamento: 'Boleto', data_pagamento: null,
+      parcelas: [{ vencimento: '2027-01-19', valor: 70 }, { vencimento: '2027-02-18', valor: 80 }],
+      itens: [{ nome: 'Limão', quantidade: 5, unidade: 'kg', valor_total: 30, categoria: 'Hortifruti' }, { nome: 'Refrigerante lata', quantidade: 24, unidade: 'un', valor_total: 120, categoria: 'Bebidas' }], observacao: null } }; });
+    await a.click('#nfLerBtn');
+    ok(await waitFor(async () => /Nota lida/.test(await a.locator('#nfLendo').innerText()), 6000), 'botão "Ler a foto e preencher" lê a nota');
+    ok(await a.inputValue('#nf-forn') === 'Distribuidora Sol' && await a.inputValue('#nf-tipo') === 'nfe' && await a.inputValue('#nf-data') === '2026-12-20' && await a.inputValue('#nf-total') === '150.00', 'fornecedor, tipo, data e total preenchidos');
+    ok(await a.isChecked('#nf-st-apagar') && await a.inputValue('#nf-forma') === 'Boleto', 'forma de pagamento lida da nota: Boleto, ainda vai ser paga');
+    const pl = await a.locator('#nfParcelas .nf-parc').evaluateAll(xs => xs.map(x => x.querySelector('[name="p-venc"]').value + '=' + x.querySelector('[name="p-valor"]').value));
+    ok(pl.join('|') === '2027-01-19=70.00|2027-02-18=80.00', 'vencimentos e valores das parcelas lidos da nota: ' + pl.join(', '));
+    ok(await a.locator('#nfItens .nf-item').count() === 2, 'itens da nota preenchidos');
+    await a.screenshot({ path: OUT + '/p5-nota-lida.png', fullPage: true });
+    await a.click('#notaForm button[type=submit]');
+    ok(await waitFor(() => [...docs.values()].some(r => r.col === 'notas' && r.data.forn === 'Distribuidora Sol' && r.data.lidaPorFoto === true), 6000), 'nota lida pela foto foi salva');
+    ok(await waitFor(() => [...docs.values()].filter(r => r.col === 'tx' && /Distribuidora Sol/.test(r.data.desc) && !r.data.pago && r.data.forma === 'Boleto').length === 2, 4000), 'as 2 parcelas foram para Contas a pagar');
+    ok(await waitFor(() => est('Limão').data.qtd === 7, 4000), 'itens lidos somaram no estoque (Limão 2 → 7 kg)');
+    // cupom pago no Pix
+    await a.evaluate(() => { window.__lerResp = { ok: true, dados: { legivel: true, tipo: 'cupom', fornecedor: 'Mercado Bom Preço', cnpj: null, numero: '4521', data: '2026-12-24', total: 42.5, situacao_pagamento: 'pago', forma_pagamento: 'Pix', data_pagamento: null, parcelas: [], itens: [{ nome: 'Gelo', quantidade: 5, unidade: 'kg', valor_total: 42.5, categoria: 'Outros' }], observacao: null } }; });
+    fc = a.waitForEvent('filechooser');
+    await a.click('[data-act="nf-foto-nova"]');
+    await (await fc).setFiles(path.join(ROOT, 'icon-512.png'));
+    ok(await waitFor(async () => /Nota lida/.test(await a.locator('#nfLendo').innerText()), 6000), 'Lançar pela foto lê sozinho depois de tirar a foto');
+    ok(await a.isChecked('#nf-st-pago') && await a.inputValue('#nf-forma') === 'Pix' && await a.inputValue('#nf-pagoem') === '2026-12-24', 'cupom pago no Pix: marcado como já pago, com a data');
+    await a.click('[data-act="nf-cancelar"]');
+    ok(await a.locator('#notaForm').isHidden(), 'cancelar fecha sem salvar');
 
     // ---- sair
     await b.click('#who [data-act="sair"]');
