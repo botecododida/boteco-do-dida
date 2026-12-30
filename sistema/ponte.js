@@ -148,6 +148,8 @@
       }
       return rows;
     })().then(function (rows) {
+      /* se a leitura anterior tinha falhado, avisa as telas mesmo com dados iguais (para tirarem o aviso de "sem conexão") */
+      if (c.err) c.subs.forEach(function (s) { s.last = null; });
       c.rows = rows; c.loaded = true; c.fresh = true; c.err = null; c.loading = null;
       var buf = c.buf; c.buf = [];
       buf.forEach(onChange);

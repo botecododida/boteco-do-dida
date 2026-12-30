@@ -93,6 +93,8 @@ self.addEventListener("fetch", function(e) {
 
   // Só cuida do próprio app
   if (!url.startsWith(self.location.origin)) return;
+  // O Sistema do bar (pasta sistema/) é outro app, com a própria cópia guardada: não responder por ele
+  if (url.startsWith(new URL("sistema/", self.registration.scope).href)) return;
 
   // App: rede primeiro com prazo; a resposta da rede é guardada mesmo se chegar depois
   var net = fetchAndKeep(req, { cache: "no-store" });

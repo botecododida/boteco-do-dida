@@ -139,3 +139,29 @@ create policy notas_enviar on storage.objects for insert to authenticated
   with check (bucket_id = 'notas' and (select privado.nivel()) >= 3);
 create policy notas_apagar on storage.objects for delete to authenticated
   using (bucket_id = 'notas' and (select privado.nivel()) >= 3);
+
+-- Backup diário (migração backup_diario, 30/12/2026): cópia de todos os docs às 3h de Brasília,
+-- guardada 30 dias em privado.backups (schema que a API não expõe).
+create extension if not exists pg_cron;
+create table if not exists privado.backups (
+  dia date primary key,
+  feito timestamptz not null default now(),
+  docs int not null,
+  dados jsonb not null
+);
+revoke all on privado.backups from public, anon, authenticated;
+create or replace function privado.fazer_backup() returns int
+language plpgsql security definer set search_path = '' as $$
+declare n int;
+begin
+  insert into privado.backups (dia, docs, dados)
+  select (now() at time zone 'America/Sao_Paulo')::date, count(*),
+         coalesce(jsonb_agg(jsonb_build_object('col', d.col, 'id', d.id, 'v', d.v, 'data', d.data) order by d.col, d.id), '[]'::jsonb)
+  from public.docs d
+  on conflict (dia) do update set feito = now(), docs = excluded.docs, dados = excluded.dados
+  returning docs into n;
+  delete from privado.backups where dia < (now() at time zone 'America/Sao_Paulo')::date - 30;
+  return n;
+end $$;
+revoke all on function privado.fazer_backup() from public, anon, authenticated;
+select cron.schedule('backup-diario', '0 6 * * *', 'select privado.fazer_backup()');

@@ -29,6 +29,7 @@ const regra = (col, w) => (REGRAS[col] || [2, 2])[w ? 1 : 0];
 const podeLer = (uid, col, id) => nivel(uid) >= regra(col, false) || ((col === 'pedidos_acesso' || col === 'garcons') && id === uid);
 const podeEscrever = (uid, col, id) => nivel(uid) >= regra(col, true) || (col === 'pedidos_acesso' && id === uid);
 const contagens = { rpc: 0, select: 0 };
+const FALHAR = { select: 0 };
 
 function broadcast(ev) {
   setTimeout(() => {
@@ -60,6 +61,7 @@ function backend(page, op, a) {
   if (!uid) return { data: null, error: { code: '42501', message: 'not authenticated' } };
   if (op === 'select') {
     contagens.select++;
+    if (FALHAR.select > 0 && a.f.col === 'menu' && !a.f.__single) { FALHAR.select--; return { data: null, error: { code: 'PGRST000', message: 'servidor reiniciando' } }; }
     const f = a.f; let rows = [...docs.values()].filter(r => r.col === f.col && (f.id === undefined || r.id === f.id) && podeLer(uid, r.col, r.id)).sort((x, y) => x.id < y.id ? -1 : 1);
     if (f.__single) return { data: rows[0] ? { data: rows[0].data, v: rows[0].v } : null, error: null };
     rows = rows.slice(f.__a || 0, (f.__b || 999) + 1);
@@ -253,6 +255,11 @@ const server = http.createServer((req, res) => {
     ok(tx === 'permission-denied' && !docs.has(K('tx', 'x1')), 'garçom não grava no financeiro');
 
     // ---- notas de entrada e contas a pagar (só master)
+    // ---- servidor reiniciando: uma leitura falha e depois volta com os mesmos dados
+    FALHAR.select = 1;
+    await a.evaluate(() => window.dispatchEvent(new Event('online')));
+    ok(await waitFor(async () => /Sem conexão com os dados/.test(await a.locator('#banner').innerText()), 6000), 'leitura recusada pelo servidor mostra o aviso vermelho');
+    ok(await waitFor(async () => !/Sem conexão com os dados/.test(await a.locator('#banner').innerText()), 45000), 'quando o servidor volta com os mesmos dados, o aviso some sozinho');
     ok(!(await b.locator('#tabs').innerText()).includes('Notas'), 'garçom não vê Notas de entrada');
     const nl = await b.evaluate(async () => { const db = await window.claude.use('db'); try { await db.doc('notas/zz').set({ forn: 'x' }); return 'aceitou'; } catch (e) { return e.code; } });
     ok(nl === 'permission-denied' && !docs.has(K('notas', 'zz')), 'garçom não grava notas');

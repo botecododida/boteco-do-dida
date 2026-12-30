@@ -656,13 +656,14 @@ const taxaPct = () => { const n = Number(D.config.taxaGarcom); return isFinite(n
 const couvertValor = () => { const n = Number(D.config.couvert); return isFinite(n) && n >= 0 ? n : 20; };
 
 /* ---------- ligação com os dados ---------- */
+const colErr = new Set();
 function col(name, key, extra){
   db.collection(name).onSnapshot(s => {
     D[key] = s.docs.map(d => Object.assign({}, d.data(), {id: d.id}));
-    L[key] = true; connErr = null;
+    L[key] = true; colErr.delete(key); connErr = colErr.size ? 'erro' : null;
     if (extra) extra();
     schedule();
-  }, e => { connErr = (e && e.code) || 'erro'; L[key] = true; schedule(); });
+  }, e => { colErr.add(key); connErr = (e && e.code) || 'erro'; L[key] = true; schedule(); });
 }
 function subscribe(){
   col('menu','menu'); col('estoque','estoque'); col('comandas','comandas'); col('itens','itens', onItens);

@@ -74,6 +74,16 @@ node testes/teste-ponte.js
 - Apagar uma nota apaga as contas dela, tira as quantidades do estoque e apaga as fotos.
 - Coleção `notas` (regra 3/3). Cada conta fica em `tx` com `notaId`, `venc` (vencimento original) e `forma`.
 
+## Backup
+
+- Todo dia às 3h (Brasília) o Supabase copia todos os dados do app (`public.docs`) para `privado.backups`, uma linha por dia, e guarda os últimos 30 dias. Isso roda sozinho (pg_cron, tarefa `backup-diario`).
+- Não vai para o GitHub porque o repositório é público.
+- As fotos (cardápio e notas) não entram no backup; só os dados.
+- O backup protege contra apagar ou mudar algo por engano. Não protege se o projeto do Supabase inteiro for apagado.
+- Ver os backups (SQL Editor do Supabase): `select dia, feito, docs from privado.backups order by dia desc;`
+- Fazer um backup na hora: `select privado.fazer_backup();`
+- Recuperar um registro apagado: pegar em `privado.backups` (coluna `dados`, lista de `{col, id, v, data}`) e gravar de volta em `public.docs`. Peça ao Claude, dizendo o dia e o que sumiu.
+
 ## Pendências conhecidas
 
 - Leitura automática da foto: só funciona depois de guardar a chave `ANTHROPIC_API_KEY` no Supabase. Não foi testada com notas reais.
