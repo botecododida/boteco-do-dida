@@ -149,6 +149,7 @@ create table if not exists privado.backups (
   docs int not null,
   dados jsonb not null
 );
+alter table privado.backups enable row level security;
 revoke all on privado.backups from public, anon, authenticated;
 create or replace function privado.fazer_backup() returns int
 language plpgsql security definer set search_path = '' as $$
