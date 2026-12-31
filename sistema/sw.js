@@ -5,7 +5,7 @@
    - Dados (Supabase) nunca passam por aqui: quem cuida deles é o ponte.js.
    O nome do cache começa com "sistema-boteco-" para não se misturar com o app de escala, que
    fica no mesmo endereço e apaga os próprios caches antigos ("boteco-dida-..."). */
-var CACHE = "sistema-boteco-v1";
+var CACHE = "sistema-boteco-v2";
 var PRAZO = 3000;
 var ASSETS = ["./", "./index.html", "./config.js", "./ponte.js", "./manifest.json",
   "./vendor/supabase-2.120.0.js", "./vendor/qrcode-1.4.4.js",
