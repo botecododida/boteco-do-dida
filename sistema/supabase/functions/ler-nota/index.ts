@@ -1,4 +1,4 @@
-// Função "ler-nota" (Supabase Edge Function): lê a foto de uma nota ou cupom fiscal de compra
+// Função "ler-nota" (Supabase Edge Function): lê a foto ou o PDF de uma nota ou cupom fiscal de compra
 // com o Claude e devolve os campos para o app preencher o formulário. Só o master pode usar.
 // A chave da API do Claude fica no segredo ANTHROPIC_API_KEY do Supabase (nunca no app).
 import Anthropic from "npm:@anthropic-ai/sdk@1.25.0";
@@ -59,9 +59,9 @@ const SCHEMA = {
   },
 };
 
-const PROMPT = `Você vai ler a(s) foto(s) de UM documento de compra de um bar no Brasil (cupom fiscal NFC-e, DANFE de NF-e, nota de serviço ou recibo). Se houver várias fotos, são partes do mesmo documento, de cima para baixo. Preencha os campos do esquema só com o que está escrito no documento; quando algo não aparece ou não dá para ler, use null (nunca invente).
+const PROMPT = `Você vai ler a(s) foto(s) e/ou o(s) PDF(s) de UM documento de compra de um bar no Brasil (cupom fiscal NFC-e, DANFE de NF-e, nota de serviço ou recibo). Se houver vários arquivos, são partes ou cópias do mesmo documento (fotos de cima para baixo). Preencha os campos do esquema só com o que está escrito no documento; quando algo não aparece ou não dá para ler, use null (nunca invente).
 
-- legivel: false se a foto não for de um documento de compra ou estiver ilegível demais para ler fornecedor e total.
+- legivel: false se o arquivo não for de um documento de compra ou estiver ilegível demais para ler fornecedor e total.
 - tipo: "cupom" para cupom fiscal/NFC-e/extrato SAT; "nfe" para DANFE/NF-e; "recibo" para o resto.
 - fornecedor: nome fantasia do emitente se houver, senão a razão social, em letras normais (não tudo maiúsculo).
 - cnpj: CNPJ do emitente no formato 00.000.000/0000-00. numero: número da nota/cupom, sem zeros à esquerda.
@@ -95,12 +95,17 @@ Deno.serve(async (req) => {
   if (!fotos.length) return resp({ ok: false, erro: "sem_foto" }, 400);
   const nomes = Array.isArray(body.estoque) ? (body.estoque.filter((x) => typeof x === "string") as string[]).slice(0, 400).map((s) => s.slice(0, 60)) : [];
 
-  const imgs: Anthropic.Beta.Messages.BetaImageBlockParam[] = [];
+  const imgs: Array<Anthropic.Beta.Messages.BetaImageBlockParam | Anthropic.Beta.Messages.BetaRequestDocumentBlock> = [];
   for (const id of fotos) {
     const d = await sb.storage.from("notas").download(id);
     if (d.error || !d.data) return resp({ ok: false, erro: "foto" });
-    const type = d.data.type === "image/png" || d.data.type === "image/webp" ? d.data.type : "image/jpeg";
-    imgs.push({ type: "image", source: { type: "base64", media_type: type, data: encodeBase64(new Uint8Array(await d.data.arrayBuffer())) } });
+    const b64 = encodeBase64(new Uint8Array(await d.data.arrayBuffer()));
+    if (d.data.type === "application/pdf" || id.toLowerCase().endsWith(".pdf")) {
+      imgs.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data: b64 } });
+    } else {
+      const type = d.data.type === "image/png" || d.data.type === "image/webp" ? d.data.type : "image/jpeg";
+      imgs.push({ type: "image", source: { type: "base64", media_type: type, data: b64 } });
+    }
   }
 
   const client = new Anthropic({ apiKey });

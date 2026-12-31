@@ -124,7 +124,7 @@ window.supabase = { createClient: function (url, key, opts) {
     channel: function () { var ch = {on: function (t, f, cb) { window.__rth = cb; return ch; }, subscribe: function (st) { window.__rtst = st; be('sub', {}).then(function (r) { st(r.ok ? 'SUBSCRIBED' : 'CHANNEL_ERROR'); }); return ch; }}; return ch; },
     functions: {invoke: async function (name, o) { window.__lerPedido = {name: name, body: o.body}; await new Promise(function (r) { setTimeout(r, 300); }); return {data: window.__lerResp || {ok: false, erro: 'sem_chave'}, error: null}; }},
     storage: {from: function (b) { return {
-      upload: async function (id, blob) { window.__up = (window.__up || []).concat([{b: b, id: id, size: blob.size}]); return {data: {path: id}, error: null}; },
+      upload: async function (id, blob, o) { window.__up = (window.__up || []).concat([{b: b, id: id, size: blob.size, tipo: o && o.contentType}]); return {data: {path: id}, error: null}; },
       createSignedUrl: async function (id) { return {data: {signedUrl: '/icon-192.png?f=' + encodeURIComponent(id)}, error: null}; },
       remove: async function (ids) { window.__rm = (window.__rm || []).concat(ids); return {error: null}; }}; }}
   };
@@ -359,6 +359,36 @@ const server = http.createServer((req, res) => {
     ok(await a.isChecked('#nf-st-pago') && await a.inputValue('#nf-forma') === 'Pix' && await a.inputValue('#nf-pagoem') === '2026-12-24', 'cupom pago no Pix: marcado como já pago, com a data');
     await a.click('[data-act="nf-cancelar"]');
     ok(await a.locator('#notaForm').isHidden(), 'cancelar fecha sem salvar');
+
+    // ---- PDF da nota: anexar, ler e abrir depois
+    const PDF = { name: 'danfe-12345.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n') };
+    await a.evaluate(() => { window.__lerResp = { ok: true, dados: { legivel: true, tipo: 'nfe', fornecedor: 'Ambev', cnpj: '07.526.557/0001-00', numero: '12345', data: '2026-12-28', total: 300, situacao_pagamento: 'a_pagar', forma_pagamento: 'Boleto', data_pagamento: null, parcelas: [{ vencimento: '2027-01-27', valor: 300 }], itens: [{ nome: 'Cerveja lata', quantidade: 100, unidade: 'un', valor_total: 300, categoria: 'Bebidas' }], observacao: null } }; });
+    fc = a.waitForEvent('filechooser');
+    await a.click('[data-act="nf-pdf-nova"]');
+    await (await fc).setFiles(PDF);
+    ok(await waitFor(async () => (await a.locator('#nfThumbs .nf-pdf').count()) === 1 && /danfe-12345/.test(await a.locator('#nfThumbs').innerText()), 6000), 'Lançar pelo PDF: o PDF aparece anexado com o nome');
+    ok(await a.evaluate(() => { const u = (window.__up || []).slice(-1)[0]; return u && u.b === 'notas' && /\.pdf$/.test(u.id) && u.tipo === 'application/pdf'; }), 'PDF guardado como PDF no arquivo das notas');
+    ok(await waitFor(async () => /Nota lida/.test(await a.locator('#nfLendo').innerText()), 6000), 'o PDF é lido sozinho e preenche o formulário');
+    ok(await a.evaluate(() => /\.pdf$/.test(window.__lerPedido.body.fotos[0])), 'a leitura recebe o PDF');
+    ok(await a.inputValue('#nf-forn') === 'Ambev' && await a.inputValue('#nf-forma') === 'Boleto' && await a.inputValue('#nf-venc1') === '2027-01-27', 'fornecedor, forma de pagamento e vencimento lidos do PDF');
+    ok((await a.locator('#nfLerBtn').innerText()).includes('PDF'), 'botão diz "Ler o PDF de novo"');
+    fc = a.waitForEvent('filechooser');
+    await a.click('[data-act="nf-camera"]');
+    await (await fc).setFiles(path.join(ROOT, 'icon-512.png'));
+    ok(await waitFor(async () => (await a.locator('#nfThumbs .nf-x').count()) === 2, 6000), 'dá para ter foto e PDF na mesma nota');
+    await a.screenshot({ path: OUT + '/p6-nota-pdf.png', fullPage: true });
+    await a.click('#notaForm button[type=submit]');
+    ok(await waitFor(() => [...docs.values()].some(r => r.col === 'notas' && r.data.forn === 'Ambev' && r.data.fotos.length === 2 && r.data.fotos.some(f => /\.pdf$/.test(f))), 6000), 'nota salva com o PDF e a foto');
+    const li = a.locator('#nfList li', { hasText: 'Ambev' });
+    ok(await waitFor(async () => await li.locator('[data-act="nf-pdf-ver"]').count() === 1 && await li.locator('[data-act="nf-foto"]').count() === 1, 4000), 'na lista aparecem "Ver foto" e "Abrir PDF"');
+    const pop = a.context().waitForEvent('page');
+    await li.locator('[data-act="nf-pdf-ver"]').click();
+    const pg = await pop;
+    ok(await waitFor(() => /\.pdf/.test(decodeURIComponent(pg.url())), 6000), 'Abrir PDF abre o arquivo numa nova aba');
+    await pg.close();
+    await li.locator('[data-act="nf-foto"]').click();
+    ok(await waitFor(async () => /Foto 1 de 1/.test(await a.locator('#fotoInfo').innerText()), 4000), 'Ver foto mostra só a foto (o PDF não entra)');
+    await a.click('[data-act="foto-fechar"]');
 
     // ---- sair
     await b.click('#who [data-act="sair"]');

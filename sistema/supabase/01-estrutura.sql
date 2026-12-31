@@ -166,3 +166,9 @@ begin
 end $$;
 revoke all on function privado.fazer_backup() from public, anon, authenticated;
 select cron.schedule('backup-diario', '0 6 * * *', 'select privado.fazer_backup()');
+
+-- Notas: aceita também o PDF da nota, até 10 MB (migração notas_aceita_pdf, 31/12/2026)
+update storage.buckets
+set allowed_mime_types = array['image/jpeg','image/png','image/webp','application/pdf'],
+    file_size_limit = 10485760
+where id = 'notas';

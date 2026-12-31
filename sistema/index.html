@@ -220,6 +220,9 @@ label{display:flex;flex-direction:column;gap:4px;font-size:.82rem;font-weight:60
 .nf-fotos,.nf-sec{display:flex;flex-direction:column;gap:10px}
 .nf-thumbs{display:flex;flex-wrap:wrap;gap:8px}
 .nf-thumb{position:relative;width:84px;height:110px;border-radius:8px;overflow:hidden;border:1px solid var(--line);background:var(--surface-2)}
+.nf-pdf{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:6px;text-align:center}
+.nf-pdf-tag{font-weight:800;font-size:1rem;color:var(--crit);border:2px solid var(--crit);border-radius:6px;padding:2px 6px}
+.nf-pdf-nome{font-size:.7rem;color:var(--muted);word-break:break-all;max-height:3.2em;overflow:hidden}
 .nf-thumb img{width:100%;height:100%;object-fit:cover}
 .nf-x{position:absolute;top:2px;right:2px;width:32px;height:32px;border-radius:50%;border:0;background:rgba(0,0,0,.65);color:#fff;font-size:1.2rem;cursor:pointer}
 .nf-up{position:absolute;inset:auto 0 0 0;background:rgba(0,0,0,.6);color:#fff;font-size:.75rem;text-align:center;padding:4px}
@@ -486,15 +489,15 @@ label{display:flex;flex-direction:column;gap:4px;font-size:.82rem;font-weight:60
     <section id="v-notas" class="view" hidden>
       <div class="toolbar">
         <div><h2 class="date">Notas de entrada</h2><p class="hint">Lance toda nota e cupom fiscal de compra. Os itens entram no estoque e o pagamento vai para as contas a pagar.</p></div>
-        <div class="nf-btns"><button class="btn primary" type="button" data-act="nf-foto-nova">📷 Lançar pela foto</button><button class="btn" type="button" data-act="nf-nova">+ Lançar manualmente</button></div>
+        <div class="nf-btns"><button class="btn primary" type="button" data-act="nf-foto-nova">📷 Lançar pela foto</button><button class="btn" type="button" data-act="nf-pdf-nova">📄 Lançar pelo PDF</button><button class="btn" type="button" data-act="nf-nova">+ Lançar manualmente</button></div>
       </div>
       <form id="notaForm" class="form" hidden novalidate>
         <div class="wide nf-fotos">
-          <b>Foto da nota</b>
+          <b>Foto ou PDF da nota</b>
           <div class="nf-thumbs" id="nfThumbs"></div>
-          <div class="nf-btns"><button class="btn" type="button" data-act="nf-camera">📷 Tirar foto da nota</button><button class="btn" type="button" data-act="nf-galeria">Escolher da galeria</button><button class="btn primary" type="button" data-act="nf-ler" id="nfLerBtn" hidden>Ler a foto e preencher</button></div>
+          <div class="nf-btns"><button class="btn" type="button" data-act="nf-camera">📷 Tirar foto da nota</button><button class="btn" type="button" data-act="nf-galeria">Escolher da galeria</button><button class="btn" type="button" data-act="nf-pdf">📄 Anexar PDF da nota</button><button class="btn primary" type="button" data-act="nf-ler" id="nfLerBtn" hidden>Ler e preencher</button></div>
           <p class="nf-lendo" id="nfLendo" role="status" aria-live="polite"></p>
-          <p class="hint">Cupom comprido: tire duas ou mais fotos, de cima para baixo. A foto fica guardada junto com a nota, só para o master.</p>
+          <p class="hint">Cupom comprido: tire duas ou mais fotos, de cima para baixo. A foto e o PDF ficam guardados junto com a nota, só para o master.</p>
         </div>
         <label for="nf-tipo">Tipo<select id="nf-tipo" name="tipo"><option value="cupom">Cupom fiscal</option><option value="nfe">Nota fiscal</option><option value="recibo">Recibo/outro</option></select></label>
         <label class="wide" for="nf-forn">Fornecedor<input id="nf-forn" name="forn" type="text" maxlength="80" list="nfFornList" autocomplete="off" placeholder="Ex.: Atacadão"></label>
@@ -532,6 +535,7 @@ label{display:flex;flex-direction:column;gap:4px;font-size:.82rem;font-weight:60
       <div class="panel"><div class="panel-head"><h2 id="nfCount">Notas</h2><p class="hint">As mais recentes primeiro.</p></div><ul class="list" id="nfList" data-dyn></ul></div>
       <input type="file" id="nfCamInput" accept="image/*" capture="environment" hidden>
       <input type="file" id="nfGalInput" accept="image/*" multiple hidden>
+      <input type="file" id="nfPdfInput" accept="application/pdf,.pdf" multiple hidden>
     </section>
 
     <!-- CONTAS A PAGAR (só master) -->
@@ -1504,15 +1508,19 @@ function nfParcelas(){
   }
   box.innerHTML = h;
 }
+const isPdf = id => /\.pdf$/i.test(String(id || ''));
 function nfThumbs(){
   nfLerUi();
-  $('#nfThumbs').innerHTML = nf.fotos.map((p, i) => '<div class="nf-thumb">' + (p.url ? '<img src="' + p.url + '" alt="Foto ' + (i + 1) + ' da nota">' : '') + (p.id ? '<button class="nf-x" type="button" data-act="nf-foto-rm" data-v="' + i + '" aria-label="Tirar a foto ' + (i + 1) + '">×</button>' : '<span class="nf-up">Enviando…</span>') + '</div>').join('');
+  $('#nfThumbs').innerHTML = nf.fotos.map((p, i) => '<div class="nf-thumb' + (p.pdf ? ' nf-pdf' : '') + '">' + (p.pdf ? '<span class="nf-pdf-tag">PDF</span><span class="nf-pdf-nome">' + esc(p.nome || '') + '</span>' : (p.url ? '<img src="' + p.url + '" alt="Foto ' + (i + 1) + ' da nota">' : '')) + (p.id ? '<button class="nf-x" type="button" data-act="nf-foto-rm" data-v="' + i + '" aria-label="Tirar ' + (p.pdf ? 'o PDF ' : 'a foto ') + (i + 1) + '">×</button>' : '<span class="nf-up">Enviando…</span>') + '</div>').join('');
 }
 async function nfAddFotos(files){
   for (const file of files) {
-    const p = {id:null, url:URL.createObjectURL(file)}; nf.fotos.push(p); nf.busy++; nfThumbs();
-    try { const blob = await resizeImg(file, 2200); p.id = await window.__notasFotos.upload(blob); }
-    catch (e) { console.error(e); nf.fotos = nf.fotos.filter(x => x !== p); URL.revokeObjectURL(p.url); toast('Não foi possível enviar a foto. Confira a internet e tente de novo.'); }
+    const pdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
+    if (pdf && file.size > 10 * 1024 * 1024) { toast('Esse PDF passa de 10 MB. Use o PDF original da nota (costuma ter menos de 1 MB).'); continue; }
+    if (!pdf && !/^image\//.test(file.type || 'image/')) { toast('Escolha uma foto ou um PDF.'); continue; }
+    const p = pdf ? {id:null, pdf:true, nome:file.name || 'nota.pdf'} : {id:null, url:URL.createObjectURL(file)}; nf.fotos.push(p); nf.busy++; nfThumbs();
+    try { const blob = pdf ? new Blob([file], {type:'application/pdf'}) : await resizeImg(file, 2200); p.id = await window.__notasFotos.upload(blob); }
+    catch (e) { console.error(e); nf.fotos = nf.fotos.filter(x => x !== p); if (p.url) URL.revokeObjectURL(p.url); toast(pdf ? 'Não foi possível enviar o PDF. Confira a internet e tente de novo.' : 'Não foi possível enviar a foto. Confira a internet e tente de novo.'); }
     finally { nf.busy--; nfThumbs(); }
   }
   if (nf.auto && !nf.busy && nf.fotos.some(p => p.id)) { nf.auto = false; nfLer(); }
@@ -1522,14 +1530,14 @@ const LER_ERRO = {
   chave_invalida:'A chave da API do Claude guardada no Supabase não funciona. Confira a chave. Preencha à mão por enquanto.',
   conta:'A conta da API do Claude recusou (confira se tem crédito). Preencha à mão por enquanto.',
   ocupado:'O serviço de leitura está ocupado. Tente de novo em 1 minuto ou preencha à mão.',
-  ilegivel:'Não deu para ler a nota nessa foto. Tire outra foto mais de perto, com boa luz, ou preencha à mão.',
+  ilegivel:'Não deu para ler a nota nesse arquivo. Tire outra foto mais de perto, com boa luz, use o PDF original, ou preencha à mão.',
   nao_leu:'Não foi possível ler a nota. Tente outra foto ou preencha à mão.',
-  foto:'Não foi possível abrir a foto. Tire de novo.',
+  foto:'Não foi possível abrir o arquivo. Envie de novo.',
   sem_permissao:'Só o master pode usar a leitura automática.'
 };
 function nfLerUi(){
   const tem = nf.fotos.some(p => p.id), b = $('#nfLerBtn');
-  b.hidden = !tem; b.disabled = nf.lendo || !!nf.busy; b.textContent = nf.lida ? 'Ler a foto de novo' : 'Ler a foto e preencher';
+  b.hidden = !tem; b.disabled = nf.lendo || !!nf.busy; const so = nf.fotos.every(p => p.pdf) ? 'o PDF' : nf.fotos.some(p => p.pdf) ? 'os arquivos' : 'a foto'; b.textContent = nf.lida ? 'Ler ' + so + ' de novo' : 'Ler ' + so + ' e preencher';
 }
 async function nfLer(){
   const ids = nf.fotos.map(p => p.id).filter(Boolean);
@@ -1655,6 +1663,14 @@ async function nfApagar(id){
     if (n.fotos && n.fotos.length) window.__notasFotos.remove(n.fotos).catch(() => {});
   }, 'Nota apagada. As contas dela saíram e as quantidades voltaram no estoque.');
 }
+async function nfAbrirPdf(id){
+  let w = null; try { w = window.open('', '_blank'); } catch (e) {}
+  if (w) { try { w.document.title = 'PDF da nota'; w.document.body.innerHTML = '<p style="font-family:sans-serif;padding:20px">Abrindo o PDF da nota…</p>'; } catch (e) {} }
+  try {
+    const u = await window.__notasFotos.url(id);
+    if (w && !w.closed) w.location.href = u; else location.href = u;
+  } catch (e) { if (w && !w.closed) w.close(); toast('Não foi possível abrir o PDF. Confira a internet.'); }
+}
 async function nfVerFoto(fotos, i){
   let box = $('#fotoView');
   if (!box) { document.body.insertAdjacentHTML('beforeend', '<div id="fotoView" class="foto-view" role="dialog" aria-modal="true" aria-label="Foto da nota"><div class="foto-bar"><span id="fotoInfo"></span><button class="btn sm" type="button" data-act="foto-prev">‹</button><button class="btn sm" type="button" data-act="foto-next">›</button><button class="btn sm" type="button" data-act="foto-fechar">Fechar</button></div><div class="foto-img"><p id="fotoMsg"></p><img id="fotoImg" alt="Foto da nota"></div></div>'); box = $('#fotoView'); }
@@ -1678,10 +1694,12 @@ function renderNotas(){
   const tot = list.reduce((a, n) => a + (n.total || 0), 0);
   $('#nfCount').textContent = list.length + (list.length === 1 ? ' nota' : ' notas') + (list.length ? ' · ' + money(tot) : '');
   $('#nfList').innerHTML = list.length ? list.map(n => {
-    const s = notaSit(n), it = n.itens || [], fotos = n.fotos || [];
+    const s = notaSit(n), it = n.itens || [], fotos = n.fotos || [], imgs = fotos.filter(f => !isPdf(f)), pdfs = fotos.filter(isPdf);
     const itTxt = it.length ? it.slice(0, 4).map(i => esc(i.nome) + ' (' + NUM.format(i.qtd) + ' ' + esc(i.un) + ')').join(', ') + (it.length > 4 ? ' e mais ' + (it.length - 4) : '') : 'Sem itens no estoque';
     return '<li class="row"><div><div class="row-title">' + esc(n.forn) + '</div><div class="row-meta">' + esc(NF_TIPO[n.tipo] || 'Nota') + (n.num ? ' nº ' + esc(n.num) : '') + ' · ' + fmtDY(n.data) + ' · ' + esc(n.forma || '') + ' · ' + esc(n.cat || '') + '</div><div class="row-meta">' + itTxt + '</div>' + (n.obs ? '<div class="row-meta">' + esc(n.obs) + '</div>' : '') + '<div class="pills">' + s.pill + '</div>' +
-      '<div class="nf-acts">' + (fotos.length ? '<button class="btn sm" data-act="nf-foto" data-id="' + esc(n.id) + '">Ver foto' + (fotos.length > 1 ? 's (' + fotos.length + ')' : '') + '</button>' : '<span class="hint">Sem foto</span>') +
+      '<div class="nf-acts">' + (imgs.length ? '<button class="btn sm" data-act="nf-foto" data-id="' + esc(n.id) + '">Ver foto' + (imgs.length > 1 ? 's (' + imgs.length + ')' : '') + '</button>' : '') +
+      pdfs.map((f, k) => '<button class="btn sm" data-act="nf-pdf-ver" data-id="' + esc(n.id) + '" data-v="' + k + '">Abrir PDF' + (pdfs.length > 1 ? ' ' + (k + 1) : '') + '</button>').join('') +
+      (fotos.length ? '' : '<span class="hint">Sem foto nem PDF</span>') +
       '<button class="linkbtn" data-act="nf-rm" data-id="' + esc(n.id) + '">' + (ui.armed === 'nf:' + n.id ? 'Toque de novo para apagar a nota' : 'apagar nota') + '</button></div></div>' +
       '<div class="side"><span class="amount">' + money(n.total) + '</span></div></li>';
   }).join('') : '<li class="empty">Nenhuma nota nesse filtro.</li>';
@@ -1833,11 +1851,14 @@ document.addEventListener('click', e => {
     case 'nf-cancelar': return nfFechar(true);
     case 'nf-camera': return $('#nfCamInput').click();
     case 'nf-galeria': return $('#nfGalInput').click();
+    case 'nf-pdf': return $('#nfPdfInput').click();
+    case 'nf-pdf-nova': nfAbrir(true); return $('#nfPdfInput').click();
+    case 'nf-pdf-ver': { const n = D.notas.find(x => x.id === id); const f = n && (n.fotos || []).filter(isPdf)[+v]; return f && nfAbrirPdf(f); }
     case 'nf-item-add': { $('#nfItens').insertAdjacentHTML('beforeend', nfItemRow()); const r = $$('#nfItens .nf-item').pop(); r.querySelector('input').focus(); return; }
     case 'nf-item-rm': { b.closest('.nf-item').remove(); return nfInput({name:'i-valor'}); }
     case 'nf-foto-rm': { const p = nf.fotos.splice(+v, 1)[0]; if (p) { if (p.url) URL.revokeObjectURL(p.url); if (p.id) window.__notasFotos.remove([p.id]).catch(() => {}); } return nfThumbs(); }
     case 'nf-fil': ui.nfFil = v; return schedule();
-    case 'nf-foto': { const n = D.notas.find(x => x.id === id); return n && nfVerFoto(n.fotos || [], 0); }
+    case 'nf-foto': { const n = D.notas.find(x => x.id === id); return n && nfVerFoto((n.fotos || []).filter(f => !isPdf(f)), 0); }
     case 'foto-prev': case 'foto-next': { const k = ui.fotoList.length; return nfVerFoto(ui.fotoList, (ui.fotoIdx + (act === 'foto-next' ? 1 : k - 1)) % k); }
     case 'foto-fechar': $('#fotoView').hidden = true; ui.fotoList = null; return;
     case 'nf-rm': return arm('nf:' + id, () => nfApagar(id));
@@ -1880,7 +1901,7 @@ document.addEventListener('input', e => {
   const el = e.target; if (!el.dataset || !el.dataset.cpf) return;
   const d = cpfDigits(el.value); el.value = cpfFmt(d); cliInfo(el.dataset.cpf);
 });
-['#nfCamInput', '#nfGalInput'].forEach(s => $(s).addEventListener('change', e => { const fs = Array.from(e.target.files || []); e.target.value = ''; if (fs.length) nfAddFotos(fs); }));
+['#nfCamInput', '#nfGalInput', '#nfPdfInput'].forEach(s => $(s).addEventListener('change', e => { const fs = Array.from(e.target.files || []); e.target.value = ''; if (fs.length) nfAddFotos(fs); }));
 $('#notaForm').addEventListener('input', e => nfInput(e.target));
 $('#notaForm').addEventListener('change', e => nfInput(e.target));
 $('#photoInput').addEventListener('change', e => { const file = e.target.files && e.target.files[0]; e.target.value = ''; if (file && ui.photoFor) onPhoto(file, ui.photoFor); });

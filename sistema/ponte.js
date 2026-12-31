@@ -282,8 +282,9 @@
   /* fotos das notas de entrada: arquivo privado, só o master; o link para ver vale 1 hora */
   window.__notasFotos = {
     upload: async function (blob) {
-      var id = new Date().toISOString().slice(0, 7) + '/' + Date.now().toString(36) + '-' + randId().slice(0, 8) + '.jpg';
-      var r = await sb.storage.from('notas').upload(id, blob, {contentType: 'image/jpeg', upsert: false});
+      var pdf = blob && blob.type === 'application/pdf';
+      var id = new Date().toISOString().slice(0, 7) + '/' + Date.now().toString(36) + '-' + randId().slice(0, 8) + (pdf ? '.pdf' : '.jpg');
+      var r = await sb.storage.from('notas').upload(id, blob, {contentType: pdf ? 'application/pdf' : 'image/jpeg', upsert: false});
       if (r.error) throw r.error;
       return id;
     },
